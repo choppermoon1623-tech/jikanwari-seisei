@@ -231,6 +231,11 @@
   <div class="panel collapsed" id="p-abs">
     <h2 onclick="togglePanel('p-abs')"><span class="chev">▾</span>② 教員の不在コマ（出張・年休など）</h2>
     <div class="body">
+      <div class="row" style="margin-bottom:8px;align-items:center;">
+        <button onclick="importFuzai()">📥 不在コマ入力アプリから取り込む</button>
+        <button onclick="setFuzaiUrl()" title="不在コマ入力アプリ（GAS）のURLを設定">接続先</button>
+        <span class="mini" id="fuzaiInfo">①の「週の月曜日」の週を読み込みます（不在コマ入力アプリのデータは変更しません）</span>
+      </div>
       <div class="ttwrap"><div id="absGrid"></div></div>
       <div class="hint" style="margin-top:6px;">セルをクリックで「不在」。不在の先生の授業はそのコマに自動配置されません。</div>
     </div>
@@ -830,6 +835,8 @@ function renderTeacherLoad(){
    キーボード操作
    ============================================================ */
 let focusCell=null;
+// 時間割セルへの自動スクロールはキー操作のときだけ（不在コマなど他の欄を押したときに画面が飛ばないように）
+let scrollFocusOnce=false;
 const KEYMAP={'1':'国語','2':'社会','3':'数学','4':'理科','5':'英語','6':'保体','7':'音楽','8':'美術','9':'技術','0':'家庭','q':'総合','w':'学活','e':'道徳','r':'行事'};
 function setFocus(g,c){ focusCell={g,c}; highlightFocus(); }
 function applyManualSubject(cell, subject){
@@ -840,9 +847,10 @@ function highlightFocus(){
   const host=document.getElementById('ttGrid'); if(!host) return;
   host.querySelectorAll('td.cell.focus').forEach(td=>td.classList.remove('focus'));
   if(!focusCell) return;
-  host.querySelectorAll('td.cell').forEach(td=>{ if(td.dataset.g===focusCell.g && +td.dataset.c===focusCell.c){ td.classList.add('focus'); td.scrollIntoView({block:'nearest',inline:'nearest'}); } });
+  host.querySelectorAll('td.cell').forEach(td=>{ if(td.dataset.g===focusCell.g && +td.dataset.c===focusCell.c){ td.classList.add('focus'); if(scrollFocusOnce) td.scrollIntoView({block:'nearest',inline:'nearest'}); } });
 }
-document.addEventListener('keydown',(e)=>{
+document.addEventListener('keydown',(e)=>{ scrollFocusOnce=true; try{ handleTTKey(e); } finally { scrollFocusOnce=false; } });
+function handleTTKey(e){
   const tag=(e.target.tagName||'').toLowerCase();
   if(tag==='input'||tag==='select'||tag==='textarea') return;
   if(document.getElementById('mModal').style.display==='flex') return;
@@ -869,7 +877,59 @@ document.addEventListener('keydown',(e)=>{
   if(e.key==='ArrowDown'){ if(gi<M.grades.length-1){focusCell={g:M.grades[gi+1],c};highlightFocus();} e.preventDefault(); return; }
   if(e.key==='ArrowUp'){ if(gi>0){focusCell={g:M.grades[gi-1],c};highlightFocus();} e.preventDefault(); return; }
   if(e.key==='Escape'){ focusCell=null; highlightFocus(); return; }
-});
+}
+
+/* ============================================================
+   不在コマ入力アプリ（GAS）からの取り込み（読み取りのみ）
+   URLは公開リポジトリに載せず、この端末の localStorage にだけ保存する
+   ============================================================ */
+const FUZAI_KEY='fuzai_app_url';
+function getFuzaiUrl(){ try{ return localStorage.getItem(FUZAI_KEY)||''; }catch(e){ return ''; } }
+function setFuzaiUrl(){
+  const cur=getFuzaiUrl();
+  const v=prompt('不在コマ入力アプリのURL（https://script.google.com/macros/s/…/exec）を貼り付けてください', cur);
+  if(v===null) return false;
+  const u=v.trim();
+  if(!u){ try{localStorage.removeItem(FUZAI_KEY);}catch(e){} toast('接続先を消しました'); return false; }
+  if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(u)){ alert('URLの形が違います。…/exec で終わる不在コマ入力アプリのURLを貼ってください。'); return false; }
+  try{ localStorage.setItem(FUZAI_KEY,u); }catch(e){}
+  toast('接続先を保存しました'); return true;
+}
+function mondayOf(ymd){
+  const d=new Date(ymd+'T00:00:00'); if(isNaN(d)) return '';
+  const dow=d.getDay(); d.setDate(d.getDate()-((dow+6)%7));
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+async function importFuzai(){
+  if(!W.mondayDate){ alert('先に①で「週の月曜日」を入れてください。その週の不在コマを読み込みます。'); return; }
+  if(!getFuzaiUrl() && !setFuzaiUrl()) return;
+  const mon=mondayOf(W.mondayDate);
+  const info=document.getElementById('fuzaiInfo');
+  info.textContent='読み込み中…';
+  let d;
+  try{
+    const r=await fetch(getFuzaiUrl()+'?api=absence&monday='+encodeURIComponent(mon));
+    d=JSON.parse(await r.text());
+  }catch(e){
+    info.textContent='読み込めませんでした。接続先のURLと、不在コマ入力アプリの更新（新バージョンでのデプロイ）を確認してください。';
+    return;
+  }
+  if(!d.ok){ info.textContent='読み込めませんでした：'+(d.error||'不明なエラー')+'（'+mon+' の週）'; return; }
+  const known=new Set(M.teachers);
+  const use=d.teachers.filter(t=>known.has(t.name));
+  const skipped=d.teachers.filter(t=>!known.has(t.name) && t.slots.some(Boolean)).map(t=>t.name);
+  const notDone=d.teachers.filter(t=>known.has(t.name) && !t.done).map(t=>t.name);
+  let n=0; use.forEach(t=>t.slots.forEach(v=>{ if(v) n++; }));
+  // 時間割アプリ側に手で入れた不在と違うところがあれば、上書き前に確認
+  const willChange=use.some(t=>t.slots.some((v,c)=>!!W.absence[t.name+'|'+c]!==!!v));
+  if(!willChange){ info.textContent=`${d.label}：変更なし（不在 ${n}コマ）`+(notDone.length?`／未完了：${notDone.join('・')}`:''); toast('すでに同じ内容です'); return; }
+  if(!confirm(`${d.label} の不在コマ（${n}コマ）を取り込みます。\n${use.map(t=>t.name).join('・')} の先生の②の不在は、不在コマ入力アプリの内容に置き換わります。`+(notDone.length?`\n\n※入力完了になっていない先生：${notDone.join('・')}`:''))){ info.textContent='取り込みをやめました'; return; }
+  remember('不在コマの取り込み');
+  use.forEach(t=>{ for(let c=0;c<NCOL;c++){ const k=t.name+'|'+c; if(t.slots[c]) W.absence[k]=true; else delete W.absence[k]; } });
+  didChange(); renderAbsence(); renderTT(); updateRecon();
+  info.textContent=`${d.label}：不在 ${n}コマを取り込みました`+(notDone.length?`／未完了：${notDone.join('・')}`:'')+(skipped.length?`／時間割の先生にいないため対象外：${skipped.join('・')}`:'');
+  toast('不在コマを取り込みました（↶で元に戻せます）');
+}
 
 function swapCells(g1,c1,g2,c2){
   if(g1===g2&&c1===c2) return;
