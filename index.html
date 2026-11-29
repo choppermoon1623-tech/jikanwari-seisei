@@ -232,9 +232,11 @@
     <h2 onclick="togglePanel('p-abs')"><span class="chev">▾</span>② 教員の不在コマ（出張・年休など）</h2>
     <div class="body">
       <div class="row" style="margin-bottom:8px;align-items:center;">
+        <label class="mini" for="fuzaiWeek">取り込む週</label>
+        <select id="fuzaiWeek"></select>
         <button onclick="importFuzai()">📥 不在コマ入力アプリから取り込む</button>
         <button onclick="setFuzaiUrl()" title="不在コマ入力アプリ（GAS）のURLを設定">接続先</button>
-        <span class="mini" id="fuzaiInfo">①の「週の月曜日」の週を読み込みます（不在コマ入力アプリのデータは変更しません）</span>
+        <span class="mini" id="fuzaiInfo">不在コマ入力アプリのデータは変更しません。①と違う週を選ぶと、①の「週の月曜日」もその週に合わせます</span>
       </div>
       <div class="ttwrap"><div id="absGrid"></div></div>
       <div class="hint" style="margin-top:6px;">セルをクリックで「不在」。不在の先生の授業はそのコマに自動配置されません。</div>
@@ -561,7 +563,7 @@ function renderFrame(){
   const dl = document.createElement('label'); dl.className='fld';
   dl.innerHTML = '週の月曜日';
   const di = document.createElement('input'); di.type='date'; di.value=W.mondayDate||''; di.style.width='130px';
-  di.oninput = ()=>{ remember('週の月曜日'); W.mondayDate=di.value; suggestWeekTitle(); didChange(); renderTT(); };
+  di.oninput = ()=>{ remember('週の月曜日'); W.mondayDate=di.value; suggestWeekTitle(); didChange(); fillFuzaiWeeks(); renderTT(); };
   dl.appendChild(di); el.appendChild(dl);
   const sepd=document.createElement('div'); sepd.style.width='10px'; el.appendChild(sepd);
   DAYS.forEach((d,i)=>{
@@ -574,6 +576,7 @@ function renderFrame(){
 }
 
 function renderAbsence(){
+  fillFuzaiWeeks();
   const host = document.getElementById('absGrid');
   let h = '<table class="abs"><tr><th></th>';
   for(let c=0;c<NCOL;c++){
@@ -895,15 +898,29 @@ function setFuzaiUrl(){
   try{ localStorage.setItem(FUZAI_KEY,u); }catch(e){}
   toast('接続先を保存しました'); return true;
 }
+function ymdOf(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+// 取り込む週の選択肢：今週の2週前〜12週後。初期値は①の週（空なら来週）
+function fillFuzaiWeeks(){
+  const sel=document.getElementById('fuzaiWeek'); if(!sel) return;
+  const base=new Date(mondayOf(ymdOf(new Date()))+'T00:00:00');
+  const cur=W.mondayDate?mondayOf(W.mondayDate):'';
+  const def=cur||ymdOf(new Date(base.getTime()+7*86400000));
+  const list=[];
+  for(let k=-2;k<=12;k++){ const d=new Date(base); d.setDate(d.getDate()+7*k); list.push(ymdOf(d)); }
+  if(cur && !list.includes(cur)){ list.push(cur); list.sort(); }
+  sel.innerHTML=list.map(m=>{ const a=new Date(m+'T00:00:00'), b=new Date(a); b.setDate(b.getDate()+4);
+    return `<option value="${m}"${m===def?' selected':''}>${a.getMonth()+1}/${a.getDate()}(月)〜${b.getMonth()+1}/${b.getDate()}${m===cur?'（①の週）':''}</option>`; }).join('');
+}
 function mondayOf(ymd){
   const d=new Date(ymd+'T00:00:00'); if(isNaN(d)) return '';
   const dow=d.getDay(); d.setDate(d.getDate()-((dow+6)%7));
-  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  return ymdOf(d);
 }
 async function importFuzai(){
-  if(!W.mondayDate){ alert('先に①で「週の月曜日」を入れてください。その週の不在コマを読み込みます。'); return; }
   if(!getFuzaiUrl() && !setFuzaiUrl()) return;
-  const mon=mondayOf(W.mondayDate);
+  const mon=document.getElementById('fuzaiWeek').value;
+  const weekChange=!W.mondayDate || mondayOf(W.mondayDate)!==mon;
+  const md=(m)=>{ const a=new Date(m+'T00:00:00'); return (a.getMonth()+1)+'/'+a.getDate(); };
   const info=document.getElementById('fuzaiInfo');
   info.textContent='読み込み中…';
   let d;
@@ -922,12 +939,15 @@ async function importFuzai(){
   let n=0; use.forEach(t=>t.slots.forEach(v=>{ if(v) n++; }));
   // 時間割アプリ側に手で入れた不在と違うところがあれば、上書き前に確認
   const willChange=use.some(t=>t.slots.some((v,c)=>!!W.absence[t.name+'|'+c]!==!!v));
-  if(!willChange){ info.textContent=`${d.label}：変更なし（不在 ${n}コマ）`+(notDone.length?`／未完了：${notDone.join('・')}`:''); toast('すでに同じ内容です'); return; }
-  if(!confirm(`${d.label} の不在コマ（${n}コマ）を取り込みます。\n${use.map(t=>t.name).join('・')} の先生の②の不在は、不在コマ入力アプリの内容に置き換わります。`+(notDone.length?`\n\n※入力完了になっていない先生：${notDone.join('・')}`:''))){ info.textContent='取り込みをやめました'; return; }
+  if(!willChange && !weekChange){ info.textContent=`${d.label}：変更なし（不在 ${n}コマ）`+(notDone.length?`／未完了：${notDone.join('・')}`:''); toast('すでに同じ内容です'); return; }
+  if(!confirm(`${d.label} の不在コマ（${n}コマ）を取り込みます。\n${use.map(t=>t.name).join('・')} の先生の②の不在は、不在コマ入力アプリの内容に置き換わります。`+(weekChange?`\n\n①の「週の月曜日」も ${md(mon)} に変えます。`:'')+(notDone.length?`\n\n※入力完了になっていない先生：${notDone.join('・')}`:''))){ info.textContent='取り込みをやめました'; return; }
   remember('不在コマの取り込み');
   use.forEach(t=>{ for(let c=0;c<NCOL;c++){ const k=t.name+'|'+c; if(t.slots[c]) W.absence[k]=true; else delete W.absence[k]; } });
+  const titleSet=!!(document.getElementById('weekTitle').value||'').trim();
+  if(weekChange){ W.mondayDate=mon; renderFrame(); }
+  if(!titleSet && d.label){ W.title=d.label; document.getElementById('weekTitle').value=d.label; }
   didChange(); renderAbsence(); renderTT(); updateRecon();
-  info.textContent=`${d.label}：不在 ${n}コマを取り込みました`+(notDone.length?`／未完了：${notDone.join('・')}`:'')+(skipped.length?`／時間割の先生にいないため対象外：${skipped.join('・')}`:'');
+  info.textContent=`${d.label}：不在 ${n}コマを取り込みました`+(notDone.length?`／未完了：${notDone.join('・')}`:'')+(skipped.length?`／時間割の先生にいないため対象外：${skipped.join('・')}`:'')+(weekChange&&titleSet?'／①の週を変えたので、上のタイトルも確認してください':'');
   toast('不在コマを取り込みました（↶で元に戻せます）');
 }
 
