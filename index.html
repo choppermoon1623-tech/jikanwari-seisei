@@ -563,7 +563,7 @@ function renderFrame(){
   const dl = document.createElement('label'); dl.className='fld';
   dl.innerHTML = '週の月曜日';
   const di = document.createElement('input'); di.type='date'; di.value=W.mondayDate||''; di.style.width='130px';
-  di.oninput = ()=>{ remember('週の月曜日'); W.mondayDate=di.value; suggestWeekTitle(); didChange(); fillFuzaiWeeks(); renderTT(); };
+  di.oninput = ()=>{ remember('週の月曜日'); W.mondayDate=di.value; suggestWeekTitle(); didChange(); renderAbsence(); renderTT(); };
   dl.appendChild(di); el.appendChild(dl);
   const sepd=document.createElement('div'); sepd.style.width='10px'; el.appendChild(sepd);
   DAYS.forEach((d,i)=>{
@@ -578,10 +578,16 @@ function renderFrame(){
 function renderAbsence(){
   fillFuzaiWeeks();
   const host = document.getElementById('absGrid');
-  let h = '<table class="abs"><tr><th></th>';
+  // 見出し1段目：曜日＋日付（①の週の月曜日から）、2段目：時限
+  let h = '<table class="abs"><tr><th rowspan="2"></th>';
+  DAYS.forEach((d,i)=>{
+    const dt = fmtMD(dayDate(i));
+    h += `<th colspan="${PERIODS}" class="${i>0?'daysep':''}" style="text-align:left;padding-left:6px;">${d}${dt?` <span style="font-weight:600;color:var(--ink)">${dt}</span>`:''}</th>`;
+  });
+  h += '</tr><tr>';
   for(let c=0;c<NCOL;c++){
     const sep = colPeriod(c)===1 && c>0 ? ' daysep':'';
-    h += `<th class="${sep}">${colPeriod(c)===1?DAYS[colDay(c)]:''}<br>${colPeriod(c)}</th>`;
+    h += `<th class="${sep}">${colPeriod(c)}</th>`;
   }
   h += '</tr>';
   M.teachers.forEach(t=>{
