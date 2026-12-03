@@ -211,6 +211,9 @@
   <button class="ghost" onclick="newWeek()">新規</button>
   <button class="ghost" id="undoBtn" onclick="undoLast()" disabled title="ひとつ前の編集に戻す">↶ 元に戻す</button>
   <button class="ghost" onclick="openMasters()">⚙ 設定（マスタ）</button>
+  <button class="ghost" onclick="daichoRead()" title="時間割台帳から、この週の不在・部会・コマ数・置いてあるコマを読む">📥 台帳から読む</button>
+  <button class="ghost" onclick="daichoSend()" title="組んだ1A〜3Aを時間割台帳へ送る">📤 台帳へ送る</button>
+  <button class="ghost" onclick="setDaicho()" title="時間割台帳（GAS）のURLと合言葉" aria-label="台帳の接続先">🔗</button>
   <button class="ghost" onclick="saveWeek()">保存</button>
   <button class="ghost" onclick="loadWeek()">読込</button>
   <button class="primary" onclick="copyToClipboard()">⧉ Excelへコピー</button>
@@ -955,6 +958,139 @@ async function importFuzai(){
   didChange(); renderAbsence(); renderTT(); updateRecon();
   info.textContent=`${d.label}：不在 ${n}コマを取り込みました`+(notDone.length?`／未完了：${notDone.join('・')}`:'')+(skipped.length?`／時間割の先生にいないため対象外：${skipped.join('・')}`:'')+(weekChange&&titleSet?'／①の週を変えたので、上のタイトルも確認してください':'');
   toast('不在コマを取り込みました（↶で元に戻せます）');
+}
+
+/* ============================================================
+   時間割台帳（共有の台帳・GAS）とのやりとり
+   URL と合言葉は公開リポジトリに載せず、この端末の localStorage にだけ保存する
+   ============================================================ */
+const DAICHO_KEY='daicho_conn';
+let daichoWeek=null;   // 最後に台帳から読んだ週（送るときに「前の値」として使う）
+function getDaicho(){ try{ return JSON.parse(localStorage.getItem(DAICHO_KEY)||'null')||{}; }catch(e){ return {}; } }
+function setDaicho(){
+  const cur=getDaicho();
+  const u=prompt('時間割台帳の URL（https://script.google.com/macros/s/…/exec）を貼り付けてください', cur.url||'');
+  if(u===null) return false;
+  const url=u.trim();
+  if(!url){ try{localStorage.removeItem(DAICHO_KEY);}catch(e){} toast('接続先を消しました'); return false; }
+  if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)){ alert('URLの形が違います。…/exec で終わる時間割台帳のURLを貼ってください。'); return false; }
+  const k=prompt('時間割台帳の「本人」の合言葉', cur.key||'');
+  if(k===null) return false;
+  try{ localStorage.setItem(DAICHO_KEY, JSON.stringify({url, key:k.trim()})); }catch(e){}
+  toast('接続先を保存しました'); return true;
+}
+async function daichoCall(body){
+  const c=getDaicho();
+  const r=await fetch(c.url,{method:'POST',body:JSON.stringify(Object.assign({key:c.key},body)),headers:{'Content-Type':'text/plain;charset=utf-8'}});
+  return JSON.parse(await r.text());
+}
+const nkc=s=>String(s==null?'':s).normalize('NFKC');
+function canonJ(v){ return JSON.stringify(v==null?null:v,(k,x)=>(x&&typeof x==='object'&&!Array.isArray(x))?Object.keys(x).sort().reduce((o,kk)=>(o[kk]=x[kk],o),{}):x); }
+function addDaysYmd(ymd,n){ const d=new Date(ymd+'T00:00:00'); d.setDate(d.getDate()+n); return ymdOf(d); }
+function daichoMonday(){
+  if(W.mondayDate) return mondayOf(W.mondayDate);
+  const sel=document.getElementById('fuzaiWeek'); return sel&&sel.value||'';
+}
+async function daichoRead(opt){
+  opt=opt||{};
+  if(!getDaicho().url && !setDaicho()) return;
+  const mon=daichoMonday();
+  if(!mon){ alert('①の「週の月曜日」を入れてから読んでください'); return; }
+  let d;
+  try{ d=await daichoCall({api:'week', monday:mon}); }catch(e){ alert('台帳を読めませんでした。接続先のURLを確かめてください。'); return; }
+  if(!d.ok){ alert('台帳を読めませんでした：'+(d.error||'')); return; }
+  const T=(d.masters&&d.masters.teachers)||[], tname=id=>(T.find(t=>t.id===id)||{}).name||'';
+  const days=[0,1,2,3,4].map(i=>addDaysYmd(mon,i));
+  const clsOf=g=>nkc(g);
+  daichoWeek={monday:mon, epoch:d.epoch, week:d.week, days:d.days, slots:d.slots, masters:d.masters};
+  if(opt.silent) return;
+  let nSlots=0; M.grades.forEach(g=>{ for(let c=0;c<NCOL;c++){ const s=d.slots[days[colDay(c)]+'|'+clsOf(g)+'|'+colPeriod(c)]; if(s&&s.sub) nSlots++; } });
+  const open=Object.values(d.wishes||{}).filter(w=>w.status==='未').length;
+  const label=(d.week&&d.week.label)||'';
+  if(!confirm(`台帳の ${label||mon+' の週'} を読みます。\n①のコマ数・②の不在・部会${nSlots?`・時間割（${nSlots}コマ）`:''}が台帳の内容に置き換わります。`+(d.week?'':'\n\n※この週はまだ台帳にありません（送ると新しい週として作ります）')+(open?`\n\n※台帳に未対応の希望が ${open}件あります`:''))) return;
+  remember('台帳から読む');
+  W.mondayDate=mon;
+  if(label){ W.title=label; document.getElementById('weekTitle').value=label; }
+  W.periodsPerDay=days.map((date,i)=>{ const dd=d.days[date]; if(!dd) return W.periodsPerDay[i]; if(dd.holiday) return 0; let n=0; (dd.periods||[]).forEach((v,k)=>{ if(v) n=k+1; }); return n; });
+  // 不在（不在アプリ＋Chat の希望）
+  W.absence={};
+  Object.values(d.absences||{}).forEach(a=>Object.entries(a.rows||{}).forEach(([tid,row])=>{ const nm=tname(tid); if(!nm) return; row.forEach((v,c)=>{ if(v) W.absence[nm+'|'+c]=true; }); }));
+  // 部会（台帳の先生の予定のうち、部会のもの）
+  W.meetings={};
+  const cmName=s=>nkc(s).replace(/\s/g,'').replace('学年','年');   // 「３学年部会」と「3年部会」を同じに
+  Object.entries(d.duties||{}).forEach(([k,du])=>{
+    const [date,p]=k.split('|'); const di=days.indexOf(date); if(di<0) return;
+    const lab=cmName(du.label);
+    const cm=(M.committees||[]).find(x=> lab===cmName(x.name));
+    if(cm && W.meetings[cm.id]==null) W.meetings[cm.id]=di*PERIODS+(+p-1);
+  });
+  // 時間割（希望で固定したコマは固定）
+  M.grades.forEach(g=>{ for(let c=0;c<NCOL;c++){ const s=d.slots[days[colDay(c)]+'|'+clsOf(g)+'|'+colPeriod(c)]; W.grid[g][c]={sub:(s&&s.sub)||'', locked:!!(s&&s.lock), goudou:false}; } });
+  // その週の調整（「3学年道徳、この週はなし」など）と道徳の担当
+  const adj=(d.week&&d.week.adjust)||{}, tf=(d.week&&d.week.tchFor)||{};
+  M.grades.forEach(g=>{
+    W.targets[g]=Object.assign({}, M.standardHours[g]);
+    Object.entries(adj[clsOf(g)]||{}).forEach(([sub,n])=>{ if(sub in W.targets[g]) W.targets[g][sub]=n; });
+    const dt=tf[clsOf(g)]&&tf[clsOf(g)]['道徳']; if(dt&&dt[0]&&tname(dt[0])) W.doutoku[g]=tname(dt[0]);
+  });
+  renderFrame(); didChange(); render(); updateRecon();
+  toast('台帳から読みました（↶で元に戻せます）');
+}
+async function daichoSend(){
+  if(!getDaicho().url && !setDaicho()) return;
+  const mon=daichoMonday();
+  if(!mon){ alert('①の「週の月曜日」を入れてください'); return; }
+  validate(); updateRecon();
+  const v=lastValidation;
+  if(v.hard.length && !confirm(`ハード違反 ${v.hard.length}件があります。このまま台帳へ送りますか？`)) return;
+  try{ await daichoRead({silent:true}); }catch(e){ alert('台帳を読めませんでした'); return; }
+  if(!daichoWeek) return;
+  const dw=daichoWeek, days=[0,1,2,3,4].map(i=>addDaysYmd(mon,i)), entries=[];
+  const put=(kind,key,before,after)=>{ if(canonJ(before)!==canonJ(after)) entries.push({kind,key,before:before==null?null:before,after:after==null?null:after}); };
+  if(!dw.week){
+    const wl=(dw.masters&&dw.masters.weekLabels)||{}, a=new Date(mon+'T00:00:00');
+    const no=Object.keys(wl).find(n=>nkc(wl[n]).includes(`(${a.getMonth()+1}月${a.getDate()}日`));
+    put('week',mon,null,{no:no?+no:null, label:document.getElementById('weekTitle').value||'', status:'draft', pubRev:0, wakaba:'none'});
+  }
+  days.forEach((date,i)=>{
+    const cur=dw.days[date]||null, per=[1,2,3,4,5,6].map(p=>p<=W.periodsPerDay[i]?1:0);
+    if(!cur) put('day',date,null,{wk:mon, periods:per, events:'', holiday:''});
+    else if(!cur.holiday && (cur.periods||[]).join('')!==per.join('')) put('day',date,cur,Object.assign({},cur,{periods:per}));
+  });
+  let nBase=0, nWak=0;
+  const specials=((dw.masters&&dw.masters.classes)||[]).filter(c=>c.kind!=='通常'&&c.base);
+  const newWeek=!dw.week || !dw.week.wakaba || dw.week.wakaba==='none';
+  M.grades.forEach(g=>{ const cls=nkc(g); for(let c=0;c<NCOL;c++){
+    const date=days[colDay(c)], p=colPeriod(c), key=date+'|'+cls+'|'+p, cur=dw.slots[key]||null;
+    const sub=isActive(c)?(W.grid[g][c].sub||''):'';
+    let after=null;
+    if(sub) after=(cur&&cur.sub===sub)?cur:{sub};
+    if(after&&W.grid[g][c].locked&&!after.lock) after=Object.assign({},after,{lock:true});
+    const n0=entries.length; put('slot',key,cur,after); if(entries.length>n0) nBase++;
+    // わかば：交流先をなぞるコマは一緒に変える。新しい週は空のわかばをなぞるコマで埋める
+    specials.filter(w=>w.base===cls).forEach(w=>{
+      const wk=date+'|'+w.id+'|'+p, wc=dw.slots[wk]||null;
+      if(!(wc&&wc.follow) && !(wc==null&&newWeek)) return;
+      const fv={follow:true}; if(after&&after.sub){ fv.sub=after.sub; if(after.label) fv.label=after.label; }
+      if(wc&&wc.tch&&wc.sub&&wc.sub===fv.sub) fv.tch=wc.tch.slice();
+      if(wc==null&&!fv.sub) return;
+      const n1=entries.length; put('slot',wk,wc,fv); if(entries.length>n1) nWak++;
+    });
+  }});
+  if(!entries.length){ toast('台帳と同じです'); return; }
+  const st=dw.week&&dw.week.status;
+  let reason='自動で組むアプリから';
+  if(st==='final'||st==='shared'){
+    const r=prompt(`台帳のこの週は配布済みです。変える理由を書いてください（1A〜3A ${nBase}コマ・わかば ${nWak}コマが変わります）`,'');
+    if(r===null||!r.trim()) return; reason=r.trim()+'（自動で組むアプリから）';
+  } else if(!confirm(`台帳の ${dw.week?dw.week.label:mon+'の週（新しく作る）'} へ送ります。\n1A〜3A ${nBase}コマ・わかばのなぞるコマ ${nWak}コマ`)) return;
+  const d=new Date(), z=x=>String(x).padStart(2,'0');
+  const batch={batch:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), type:'seisei', at:`${ymdOf(d)}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`, by:'自動で組むアプリ', reason, entries};
+  let r;
+  try{ r=await daichoCall({api:'push', epoch:dw.epoch, batch}); }catch(e){ alert('送れませんでした（つながりません）'); return; }
+  if(r.ok){ toast(`台帳へ送りました（${entries.length}件）`); await daichoRead({silent:true}); return; }
+  if(r.conflict) alert('読んだあとに台帳が変わっていました（別の端末か、わかばの入力）。もう一度「台帳へ送る」を押してください。');
+  else alert('送れませんでした：'+(r.error||''));
 }
 
 function swapCells(g1,c1,g2,c2){
