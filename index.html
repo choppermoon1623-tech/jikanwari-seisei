@@ -1057,9 +1057,7 @@ async function daichoSend(){
     if(!cur) put('day',date,null,{wk:mon, periods:per, events:'', holiday:''});
     else if(!cur.holiday && (cur.periods||[]).join('')!==per.join('')) put('day',date,cur,Object.assign({},cur,{periods:per}));
   });
-  let nBase=0, nWak=0;
-  const specials=((dw.masters&&dw.masters.classes)||[]).filter(c=>c.kind!=='通常'&&c.base);
-  const newWeek=!dw.week || !dw.week.wakaba || dw.week.wakaba==='none';
+  let nBase=0;
   M.grades.forEach(g=>{ const cls=nkc(g); for(let c=0;c<NCOL;c++){
     const date=days[colDay(c)], p=colPeriod(c), key=date+'|'+cls+'|'+p, cur=dw.slots[key]||null;
     const sub=isActive(c)?(W.grid[g][c].sub||''):'';
@@ -1067,23 +1065,15 @@ async function daichoSend(){
     if(sub) after=(cur&&cur.sub===sub)?cur:{sub};
     if(after&&W.grid[g][c].locked&&!after.lock) after=Object.assign({},after,{lock:true});
     const n0=entries.length; put('slot',key,cur,after); if(entries.length>n0) nBase++;
-    // わかば：交流先をなぞるコマは一緒に変える。新しい週は空のわかばをなぞるコマで埋める
-    specials.filter(w=>w.base===cls).forEach(w=>{
-      const wk=date+'|'+w.id+'|'+p, wc=dw.slots[wk]||null;
-      if(!(wc&&wc.follow) && !(wc==null&&newWeek)) return;
-      const fv={follow:true}; if(after&&after.sub){ fv.sub=after.sub; if(after.label) fv.label=after.label; }
-      if(wc&&wc.tch&&wc.sub&&wc.sub===fv.sub) fv.tch=wc.tch.slice();
-      if(wc==null&&!fv.sub) return;
-      const n1=entries.length; put('slot',wk,wc,fv); if(entries.length>n1) nWak++;
-    });
+    // わかばのコマは台帳の側で入れる（ここからは送らない）
   }});
   if(!entries.length){ toast('台帳と同じです'); return; }
   const st=dw.week&&dw.week.status;
   let reason='自動で組むアプリから';
   if(st==='final'||st==='shared'){
-    const r=prompt(`台帳のこの週は配布済みです。変える理由を書いてください（1A〜3A ${nBase}コマ・わかば ${nWak}コマが変わります）`,'');
+    const r=prompt(`台帳のこの週は配布済みです。変える理由を書いてください（1A〜3A ${nBase}コマが変わります。わかばは送りません）`,'');
     if(r===null||!r.trim()) return; reason=r.trim()+'（自動で組むアプリから）';
-  } else if(!confirm(`台帳の ${dw.week?dw.week.label:mon+'の週（新しく作る）'} へ送ります。\n1A〜3A ${nBase}コマ・わかばのなぞるコマ ${nWak}コマ`)) return;
+  } else if(!confirm(`台帳の ${dw.week?dw.week.label:mon+'の週（新しく作る）'} へ送ります。\n1A〜3A ${nBase}コマ（わかばは送りません。台帳の側で入れてください）`)) return;
   const d=new Date(), z=x=>String(x).padStart(2,'0');
   const batch={batch:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), type:'seisei', at:`${ymdOf(d)}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`, by:'自動で組むアプリ', reason, entries};
   let r;
@@ -1267,7 +1257,7 @@ function runGenerate(){
     } else {
       if(res.best){ remember('自動生成（部分解）'); applySolution(res.best.grid); didChange(); }
       status.textContent='一部配置できませんでした';
-      showReasons(res.unfilled);
+      showReasons(res.unfilled, explainInfeasible());
     }
     renderTT(); updateRecon();
   },20);
@@ -1454,9 +1444,70 @@ function analyzeUnfilled(grid){
   });
   return list;
 }
-function showReasons(list){
-  if(!list||!list.length) return;
-  let h='<div class="reasons"><b>配置しきれなかったコマ：</b><ul>';
+/* ------------------------------------------------------------
+   組めない原因を名指しで探す（数え上げで必ずぶつかるところ）
+   ・ある教科を置ける日／時間が、必要なコマ数より少ない
+   ・5教科は同じ日に1コマまでなので「毎日要る」教科が決まる → その日の空きより多い
+   ・先生ひとりが受け持つコマが、その先生の入れる時間より多い
+   ------------------------------------------------------------ */
+function explainInfeasible(){
+  const out=[], G=M.grades;
+  const fixedAt=(g,c)=>{ const cell=W.grid[g][c]; return isActive(c) && (FIXED_SUBJECTS.includes(cell.sub)||cell.locked) ? cell : null; };
+  const occ=(c)=>{ const set=new Set(); G.forEach(g=>{ const cell=fixedAt(g,c); if(cell&&cell.sub&&!cell.goudou) hardOccupants(g,cell).forEach(t=>set.add(t)); }); return set; };
+  const occAt=[]; for(let c=0;c<NCOL;c++) occAt.push(occ(c));
+  const why=(t,c)=> W.absence[t+'|'+c]?'不在' : meetingBlocked(t,c)?'部会' : occAt[c].has(t)?'他学年' : '';
+  const dayName=di=>DAYS[di]+'曜';
+  const free=(g,c)=> isActive(c) && !(W.grid[g][c].sub && (FIXED_SUBJECTS.includes(W.grid[g][c].sub)||W.grid[g][c].locked));
+  const teacherNeed={};
+  const forced={}; G.forEach(g=>forced[g]=DAYS.map(()=>[]));
+  G.forEach(g=>{
+    AUTO_SUBJECTS.forEach(s=>{
+      let need=W.targets[g][s]||0;
+      const lockedDays=new Set();
+      for(let c=0;c<NCOL;c++){ const cell=W.grid[g][c]; if(isActive(c)&&cell.locked&&cell.sub===s){ need--; lockedDays.add(colDay(c)); } }
+      if(need<=0) return;
+      const t=M.subjectTeacher[s];
+      if(t) teacherNeed[t]=(teacherNeed[t]||0)+need;
+      const okCols=[], blocked={};
+      for(let c=0;c<NCOL;c++){
+        if(!free(g,c)) continue;
+        const w=t?why(t,c):'';
+        if(w){ (blocked[colDay(c)]=blocked[colDay(c)]||new Set()).add(w); continue; }
+        okCols.push(c);
+      }
+      if(isFiveSubject(s)){
+        const days=[...new Set(okCols.map(colDay))].filter(d=>!lockedDays.has(d));
+        if(days.length<need){
+          const ng=DAYS.map((d,di)=>di).filter(di=>!days.includes(di)).map(di=> dayName(di)+'（'+(lockedDays.has(di)?'もう'+s+'あり' : blocked[di]?[...blocked[di]].map(x=>t+' '+x).join('・') : '空きなし')+'）');
+          out.push(`${g} の${s}：${need}コマ要るのに、置ける日が${days.length}日しかありません（5教科は同じ日に1コマまで）。置けない日：${ng.join('、')}`);
+        } else if(days.length===need){ days.forEach(di=>forced[g][di].push(s)); }
+      } else if(okCols.length<need){
+        out.push(`${g} の${s}：${need}コマ要るのに、置ける時間が${okCols.length}コマしかありません（${t||''}の不在・部会・他学年の授業）`);
+      }
+    });
+    DAYS.forEach((d,di)=>{
+      const need=forced[g][di]; if(!need.length) return;
+      const cols=[]; for(let p=1;p<=PERIODS;p++){ const c=di*PERIODS+p-1; if(free(g,c)) cols.push(p); }
+      if(need.length>cols.length){
+        const used=[]; for(let p=1;p<=PERIODS;p++){ const c=di*PERIODS+p-1; if(isActive(c)&&!free(g,c)) used.push(p+'限 '+W.grid[g][c].sub); }
+        out.push(`${g} の${dayName(di)}：${need.join('・')} の${need.length}コマがこの日に必ず要ります（コマ数が多く、ほかの日に置けないため）が、空きは${cols.length}コマ${cols.length?'（'+cols.join('・')+'限）':''}しかありません。埋まっているコマ：${used.join('、')||'なし'}`);
+      }
+    });
+  });
+  // 先生ひとりの持ちコマ
+  Object.entries(teacherNeed).forEach(([t,n])=>{
+    let cap=0; for(let c=0;c<NCOL;c++){ if(!isActive(c)||why(t,c)) continue; if(G.some(g=>free(g,c))) cap++; }
+    if(n>cap) out.push(`${t}先生：自動で置くコマが計${n}コマあるのに、入れる時間が${cap}コマしかありません（不在・部会・ロックした授業を除く）`);
+  });
+  return out;
+}
+function showReasons(list, causes){
+  if((!list||!list.length)&&!(causes&&causes.length)) return;
+  let h='<div class="reasons">';
+  if(causes&&causes.length) h+='<b>組めない原因（見つかったもの）：</b><ul>'+causes.map(x=>`<li><b>${esc(x)}</b></li>`).join('')+'</ul><span class="mini">ここを直すと組めるようになります（④のコマ数を減らす・ロックを動かす・不在を見直す など）。</span><hr style="border:none;border-top:1px dashed #e5a0a0;margin:8px 0">';
+  else h+='<span class="mini">数え上げでは決定的な原因は見つかりませんでした（組み合わせの問題）。下の一覧と、ロックしたコマの位置を見直してください。</span>';
+  if(!list||!list.length){ document.getElementById('reasons').innerHTML=h+'</div>'; return; }
+  h+='<b>配置しきれなかったコマ（参考）：</b><ul>';
   list.forEach(u=>{ h+=`<li>${u.g} の【${u.s}】が ${u.short}コマ不足（担当：${u.t}／他学年で埋まり ${u.blocked}枠・不在 ${u.absent}枠・部会 ${u.meeting||0}枠・5教科同日上限 ${u.sameDay||0}枠）</li>`; });
   h+='</ul><span class="mini">固定枠や不在を見直すか、コマ数を調整してください。気に入った所はロックして再生成も有効です。</span></div>';
   document.getElementById('reasons').innerHTML=h;
