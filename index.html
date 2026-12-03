@@ -116,7 +116,7 @@
   td.cell.warn{background:var(--warn);}
   td.cell.dragover{outline:2px dashed var(--acc);outline-offset:-2px;}
   td.cell.focus{outline:2.5px solid var(--acc);outline-offset:-2px;z-index:2;box-shadow:0 0 0 3px var(--ring);}
-  td.cell .lk{position:absolute;top:1px;right:2px;font-size:8px;color:var(--lock-ink);}
+  td.cell .lk{position:absolute;top:1px;right:2px;font-size:10px;color:var(--lock-ink);}
   td.cell .gd{position:absolute;top:1px;left:2px;font-size:8px;font-weight:800;color:var(--acc);}
   td.cell .sj{display:block;line-height:1.15;}
   td.cell .tn{display:block;font-size:10px;font-weight:600;color:#6b7886;line-height:1.15;margin-top:1px;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
@@ -212,7 +212,8 @@
     table.tt th,table.tt td{border-color:#999!important;padding:2px 0;}
     table.tt th.grade{width:34px;min-width:0;}
     td.cell{width:auto;height:26mm;font-size:13px;}
-    td.cell .tn{font-size:8px;}
+    td.cell .tn{font-size:8px;white-space:normal;overflow:visible;}
+    table.tt{white-space:normal;}
     td.cell .lk,td.cell .gd{display:none;}
     td.cell.bad,td.cell.warn,td.cell.focus{background:#fff!important;box-shadow:none!important;outline:none!important;color:#263241!important;}
   }
@@ -275,7 +276,7 @@
     <h2 onclick="togglePanel('p-mtg')" role="button" tabindex="0" aria-expanded="true" onkeydown="panelKey(event,'p-mtg')"><span class="chev">▾</span>③ 部会・委員会（メンバーを空きコマに）</h2>
     <div class="body">
       <div id="mtgArea"></div>
-      <div class="hint" style="margin-top:6px;">開催コマを選ぶと、そのコマにはメンバーの授業が入らなくなります（自動生成・手動チェックの両方に効きます）。メンバーの編集は「⚙ 設定（マスタ）」から。</div>
+      <div class="hint" style="margin-top:6px;">開催コマを選ぶと、そのコマにはメンバーの授業が入らなくなります（自動生成・手動チェックの両方に効きます）。メンバーの編集は「⚙ ⚙ 設定」から。</div>
     </div>
   </div>
 
@@ -335,10 +336,11 @@
 <!-- masters modal -->
 <div class="modal-bg" id="mModal">
   <div class="modal">
-    <h2>設定（マスタ）<span class="spacer" style="flex:1"></span></h2>
+    <h2>⚙ 設定<span class="spacer" style="flex:1"></span></h2>
     <div class="mbody" id="mBody"></div>
     <div class="mfoot">
       <span class="mini" style="margin-right:auto;">変更は「保存して閉じる」で反映。標準時数は④の初期値に使われます。</span>
+      <button onclick="resetMasters()" title="教科の担当・部会などを、アプリに入っている最初の設定に戻す">既定の設定に戻す</button>
       <button onclick="closeMasters()">キャンセル</button>
       <button class="primary" onclick="saveMasters()">保存して閉じる</button>
     </div>
@@ -473,14 +475,18 @@ function undoLast(){
   const prev=undoStack.pop();
   if(!prev){ toast('戻せる編集がありません'); return; }
   W=prev.week;
-  if(prev.masters) M=prev.masters;
+  if(prev.masters){ M=prev.masters; saveMastersLocal(); }
   document.getElementById('weekTitle').value=W.title||'';
   render();
   markDirty(true);
   updateUndoButton();
   toast('ひとつ前に戻しました');
 }
-function didChange(){ markDirty(true); updateUndoButton(); }
+function didChange(){
+  markDirty(true); updateUndoButton();
+  // 失敗したときの途中案は、手直しのあとに入れると上書きになるので捨てる
+  if(typeof lastPartial!=='undefined' && lastPartial){ lastPartial=null; const b=document.getElementById('partialBtn'); if(b) b.remove(); }
+}
 // 自動保存（この端末だけ）：編集のたびに少し待ってから localStorage へ
 const AUTOSAVE_KEY='jikanwari_autosave', MASTERS_KEY='jikanwari_masters';
 let autosaveTimer=null;
@@ -667,14 +673,15 @@ function renderAbsence(){
       const mtg = act && meetingBlocked(t,c);
       const tip = mtg ? ` title="${esc(meetingNamesFor(t,c).join('・'))}のため授業不可"` : '';
       const sep = colPeriod(c)===1 && c>0 ? ' daysep':'';
-      h += `<td class="x${on?' on':''}${act?'':' dis'}${mtg?' mtg':''}${sep}" data-t="${esc(t)}" data-c="${c}"${tip}></td>`;
+      h += `<td class="x${on?' on':''}${act?'':' dis'}${mtg?' mtg':''}${sep}" data-t="${esc(t)}" data-c="${c}"${tip}${act?` tabindex="0" role="checkbox" aria-checked="${on?'true':'false'}" aria-label="${esc(t)} ${DAYS[colDay(c)]}${colPeriod(c)}限 不在"`:''}></td>`;
     }
     h += '</tr>';
   });
   h += '</table>';
   host.innerHTML = h;
   host.querySelectorAll('td.x:not(.dis)').forEach(td=>{
-    td.onclick=()=>{ const k=td.dataset.t+'|'+td.dataset.c; remember('不在コマ'); if(W.absence[k])delete W.absence[k]; else W.absence[k]=true; didChange(); td.classList.toggle('on'); renderTT(); };
+    td.onclick=()=>{ const k=td.dataset.t+'|'+td.dataset.c; remember('不在コマ'); if(W.absence[k])delete W.absence[k]; else W.absence[k]=true; didChange(); td.classList.toggle('on'); td.setAttribute('aria-checked', String(!!W.absence[k])); renderTT(); };
+    td.onkeydown=(e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); td.onclick(); } };
   });
 }
 
@@ -755,7 +762,7 @@ function reconFor(g){
   let active=0;
   for(let c=0;c<NCOL;c++) if(isActive(c)) active++;
   let fixedCells=0;
-  W.grid[g].forEach((cell,c)=>{ if(isActive(c)&&FIXED_SUBJECTS.includes(cell.sub)) fixedCells++; });
+  W.grid[g].forEach((cell,c)=>{ if(isActive(c)&&cell.sub&&!AUTO_SUBJECTS.includes(cell.sub)) fixedCells++; });   // 固定枠・台帳から来た自習などは空き枠に数えない
   const slots = active - fixedCells;               // 自動教科で埋めるべき総枠
   let sum=0; AUTO_SUBJECTS.forEach(s=> sum += (W.targets[g][s]||0));
   return { active, fixedCells, slots, sum, diff: sum - slots };
@@ -827,7 +834,7 @@ function balanceTargets(){
   M.grades.forEach(g=> W.targets[g]=next[g] );
   didChange(); renderTargets(); validate();
   const body=msgs.join('\n')+(fails.length?'\n\n⚠ '+fails.join('\n⚠ '):'');
-  setTimeout(()=>alert('コマ数を整えました（元に戻すで取り消せます）\n\n'+body),50);
+  setTimeout(()=>alert('コマ数を整えました（「↶ 戻す」で取り消せます）\n\n'+body),50);
 }
 
 function renderTT(){
@@ -856,11 +863,11 @@ function renderTT(){
       const sep=colPeriod(c)===1&&c>0?' daysep':'';
       if(!isActive(c)){ h+=`<td class="cell disabled${sep}"></td>`; return; }
       let cls='cell';
-      if(FIXED_SUBJECTS.includes(cell.sub)) cls+=' fixed';
+      if(cell.sub && !AUTO_SUBJECTS.includes(cell.sub)) cls+=' fixed';
       if(cell.locked) cls+=' locked';
       const tns=occupants(g,cell), tn=tns.join('・');
       const tip=cell.sub?`${cell.sub}${tn?'／'+tn:''}`:'';
-      h+=`<td class="${cls}${sep}" data-g="${esc(g)}" data-c="${c}" draggable="true"${tip?` title="${esc(tip)}"`:''}>`+
+      h+=`<td class="${cls}${sep}" data-g="${esc(g)}" data-c="${c}" draggable="true" aria-label="${esc(g)} ${DAYS[colDay(c)]}${colPeriod(c)}限 ${esc(tip||'空き')}${cell.locked?' ロック':''}"${tip?` title="${esc(tip)}"`:''}>`+
          `${cell.sub?`<span class="sj">${esc(cell.sub)}</span>`:''}`+
          `${tn?`<span class="tn">${esc(tn)}</span>`:''}`+
          `${cell.locked?'<span class="lk">🔒</span>':''}${cell.goudou?'<span class="gd">合</span>':''}</td>`;
@@ -936,10 +943,12 @@ function handleTTKey(e){
   if(e.key==='Escape'){
     if(document.getElementById('picker').style.display==='block'){ closePicker(); return; }
   }
-  if(tag==='button'||tag==='a'||tag==='summary') return;
   if((e.ctrlKey||e.metaKey) && !e.altKey && e.key.toLowerCase()==='z'){
     e.preventDefault(); undoLast(); return;
   }
+  if(tag==='button'||tag==='a'||tag==='summary') return;
+  // 時間割の外（②の不在表など）にフォーカスがあるときは、時間割を書き換えない
+  if(e.target!==document.body && e.target.closest && !e.target.closest('#ttGrid')) return;
   if(e.ctrlKey||e.metaKey||e.altKey) return;
   if(document.getElementById('picker').style.display==='block') return;
   if(!focusCell){
@@ -976,6 +985,7 @@ function panelKey(e,id){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); t
    不在コマ入力アプリ（GAS）からの取り込み（読み取りのみ）
    URLは公開リポジトリに載せず、この端末の localStorage にだけ保存する
    ============================================================ */
+const GAS_URL_RE=/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/, LOCAL_URL_RE=/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//;
 const FUZAI_KEY='fuzai_app_url';
 function getFuzaiUrl(){ try{ return localStorage.getItem(FUZAI_KEY)||''; }catch(e){ return ''; } }
 function setFuzaiUrl(){
@@ -984,7 +994,7 @@ function setFuzaiUrl(){
   if(v===null) return false;
   const u=v.trim();
   if(!u){ try{localStorage.removeItem(FUZAI_KEY);}catch(e){} toast('接続先を消しました'); return false; }
-  if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(u)){ alert('URLの形が違います。…/exec で終わる不在コマ入力アプリのURLを貼ってください。'); return false; }
+  if(!GAS_URL_RE.test(u)){ alert('URLの形が違います。…/exec で終わる不在コマ入力アプリのURLを貼ってください。'); return false; }
   try{ localStorage.setItem(FUZAI_KEY,u); }catch(e){}
   toast('接続先を保存しました'); return true;
 }
@@ -1060,7 +1070,7 @@ function setDaicho(){
   if(u===null) return false;
   const url=u.trim();
   if(!url){ try{localStorage.removeItem(DAICHO_KEY);}catch(e){} toast('接続先を消しました'); return false; }
-  if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)){ alert('URLの形が違います。…/exec で終わる時間割台帳のURLを貼ってください。'); return false; }
+  if(!GAS_URL_RE.test(url) && !LOCAL_URL_RE.test(url)){ alert('URLの形が違います。…/exec で終わる時間割台帳のURLを貼ってください。'); return false; }
   const k=prompt('時間割台帳の「本人」の合言葉', cur.key||'');
   if(k===null) return false;
   try{ localStorage.setItem(DAICHO_KEY, JSON.stringify({url, key:k.trim()})); }catch(e){}
@@ -1080,7 +1090,7 @@ function daichoMonday(){
 }
 async function daichoRead(opt){
   try{ return await daichoReadInner(opt); }
-  catch(e){ alert('台帳の内容を読み取れませんでした（'+(e&&e.message||e)+'）。時間割台帳のバージョンを確かめてください。'); }
+  catch(e){ alert('台帳の内容を読み取れませんでした（'+(e&&e.message||e)+'）。今の内容はそのままです。時間割台帳のバージョンを確かめてください。'); }
 }
 async function daichoReadInner(opt){
   opt=opt||{};
@@ -1104,6 +1114,7 @@ async function daichoReadInner(opt){
   const loseMsg = (nSlots && nCur) ? `\n\n※いま組んである時間割（${nCur}コマ）は消えます（↶で元に戻せます）` : (nCur ? `\n\n※台帳のこの週にはまだ時間割がないので、いま組んである時間割（${nCur}コマ）はそのまま残します` : '');
   if(!confirm(`台帳の ${label||mon+' の週'} を読みます。\n①のコマ数・②の不在・部会・④のコマ数（標準時数＋台帳の調整）・道徳担当${gridMsg}が台帳の内容に置き換わります。`+loseMsg+(d.week?'':'\n\n※この週はまだ台帳にありません（送ると新しい週として作ります）')+(open?`\n\n※台帳に未対応の希望が ${open}件あります`:''))) return;
   remember('台帳から読む');
+  try{
   W.mondayDate=mon;
   if(label){ W.title=label; document.getElementById('weekTitle').value=label; }
   W.periodsPerDay=days.map((date,i)=>{ const dd=d.days[date]; if(!dd) return W.periodsPerDay[i]; if(dd.holiday) return 0; let n=0; (dd.periods||[]).forEach((v,k)=>{ if(v) n=k+1; }); return n; });
@@ -1120,7 +1131,7 @@ async function daichoReadInner(opt){
     if(cm && W.meetings[cm.id]==null) W.meetings[cm.id]=di*PERIODS+(+p-1);
   });
   // 時間割（希望で固定したコマは固定）
-  if(nSlots) M.grades.forEach(g=>{ for(let c=0;c<NCOL;c++){ const s=d.slots[days[colDay(c)]+'|'+clsOf(g)+'|'+colPeriod(c)]; W.grid[g][c]={sub:(s&&s.sub)||'', locked:!!(s&&s.lock), goudou:false}; } });
+  if(nSlots) M.grades.forEach(g=>{ for(let c=0;c<NCOL;c++){ const s=d.slots[days[colDay(c)]+'|'+clsOf(g)+'|'+colPeriod(c)]; const sub=String((s&&s.sub)||''); W.grid[g][c]={sub, locked:!!(s&&s.lock)||(!!sub&&!AUTO_SUBJECTS.includes(sub)&&!FIXED_SUBJECTS.includes(sub)), goudou:false}; } });
   // その週の調整（「3学年道徳、この週はなし」など）と道徳の担当
   const adj=(d.week&&d.week.adjust)||{}, tf=(d.week&&d.week.tchFor)||{};
   M.grades.forEach(g=>{
@@ -1128,6 +1139,11 @@ async function daichoReadInner(opt){
     Object.entries(adj[clsOf(g)]||{}).forEach(([sub,n])=>{ if(sub in W.targets[g]) W.targets[g][sub]=n; });
     const dt=tf[clsOf(g)]&&tf[clsOf(g)]['道徳']; if(dt&&dt[0]&&tname(dt[0])) W.doutoku[g]=tname(dt[0]);
   });
+  }catch(err){
+    // 途中で止まったら、読む前の状態に戻してから知らせる
+    const prev=undoStack.pop(); if(prev){ W=prev.week; M=prev.masters; document.getElementById('weekTitle').value=W.title||''; }
+    updateUndoButton(); render(); throw err;
+  }
   renderFrame(); didChange(); render(); updateRecon();
   toast('台帳から読みました（↶で元に戻せます）');
 }
@@ -1137,7 +1153,7 @@ async function daichoSend(){
   if(!mon){ alert('①の「週の月曜日」を入れてください'); return; }
   validate(); updateRecon();
   const v=lastValidation;
-  const probs=[v.hard.length?`要修正 ${v.hard.length}件`:null, (v.counts||[]).length?`④とずれた教科 ${v.counts.length}件`:null, v.empty?`未入力 ${v.empty}セル`:null].filter(Boolean);
+  const probs=[v.hard.length?`要修正 ${v.hard.length}件`:null, v.diffs.length?`④の過不足 ${v.diffs.length}学年`:null, (v.counts||[]).length?`④とずれた教科 ${v.counts.length}件`:null, v.empty?`未入力 ${v.empty}セル`:null].filter(Boolean);
   if(probs.length && !confirm(`${probs.join('、')}があります。このまま台帳へ送りますか？`)) return;
   daichoWeek=null;
   try{ await daichoRead({silent:true}); }catch(e){ alert('台帳を読めませんでした'); return; }
@@ -1176,7 +1192,7 @@ async function daichoSend(){
   let r;
   try{ r=await daichoCall({api:'push', epoch:dw.epoch, batch}); }catch(e){ alert('送れませんでした（つながりません）'); return; }
   if(r.ok){ toast(`台帳へ送りました（${entries.length}件）。時間割台帳の画面に戻ると、10秒ほどで入ります`); await daichoRead({silent:true}); return; }
-  if(r.conflict) alert('読んだあとに台帳が変わっていました（別の端末か、わかばの入力）。もう一度「台帳へ送る」を押してください。');
+  if(r.conflict) alert('読んだあとに台帳が変わっていました（別の端末か、わかばの入力）。もう一度「📤 台帳送信」を押してください。');
   else alert('送れませんでした：'+(r.error||''));
 }
 
@@ -1200,21 +1216,21 @@ function openPicker(td){
   const p=document.getElementById('picker');
   let h='<div class="grid">';
   const pickTn=(s)=>{ const a=occupants(pickTarget.g,{sub:s}); if(!a.length) return ''; return esc(a.length>1?a[0]+'他':a[0]); };
-  AUTO_SUBJECTS.forEach(s=>{ const t=pickTn(s); h+=`<button onclick="setCell('${s}')">${s}${t?`<span class="tn">${t}</span>`:''}</button>`; });
+  AUTO_SUBJECTS.forEach(s=>{ const t=pickTn(s); h+=`<button data-s="${s}" onclick="setCell('${s}')">${s}${t?`<span class="tn">${t}</span>`:''}</button>`; });
   h+='</div><div class="grid">';
-  FIXED_SUBJECTS.forEach(s=>{ const t=pickTn(s); h+=`<button class="fx" onclick="setCell('${s}')">${s}${t?`<span class="tn">${t}</span>`:''}</button>`; });
+  FIXED_SUBJECTS.forEach(s=>{ const t=pickTn(s); h+=`<button class="fx" data-s="${s}" onclick="setCell('${s}')">${s}${t?`<span class="tn">${t}</span>`:''}</button>`; });
   h+='</div>';
   h+=`<div class="opts">`+
      `<label><input type="checkbox" id="pkLock" ${cell.locked?'checked':''}>🔒ロック</label>`+
      `<label><input type="checkbox" id="pkGd" ${cell.goudou?'checked':''}>合同(重複OK)</label></div>`;
-  h+='<div class="foot"><button onclick="clearCell()">クリア</button><button onclick="closePicker()">閉じる</button></div>';
+  h+='<div class="foot"><button onclick="clearCell()">クリア</button><button id="pkClose" onclick="closePicker()">閉じる</button></div>';
   p.innerHTML=h;
   const r=td.getBoundingClientRect();
   p.style.display='block';
   let left=r.left+window.scrollX, top=r.bottom+window.scrollY+4;
   if(left+240>window.scrollX+window.innerWidth) left=window.scrollX+window.innerWidth-242;
   p.style.left=left+'px'; p.style.top=top+'px';
-  const fb=p.querySelector('button'); if(fb) fb.focus({preventScroll:true});
+  const fb=document.getElementById('pkClose'); if(fb) fb.focus({preventScroll:true});   // Enter を続けて押しても教科が入らないように
   document.getElementById('pkLock').onchange=(e)=>{ remember('ロック切替'); cell.locked=e.target.checked; didChange(); renderTT(); updateRecon(); };
   document.getElementById('pkGd').onchange=(e)=>{ remember('合同切替'); cell.goudou=e.target.checked; didChange(); renderTT(); };
 }
@@ -1322,7 +1338,7 @@ function validate(){
     let needCells=0;
     M.grades.forEach(g=>{
       const cell=W.grid[g][c];
-      if(FIXED_SUBJECTS.includes(cell.sub)) return;      // 固定枠は教員不要（名目/チーム扱いは別途）
+      if(cell.sub && !AUTO_SUBJECTS.includes(cell.sub)) return;      // 固定枠は教員不要（名目/チーム扱いは別途）
       if(cell.locked && cell.sub) return;                // ロック済みは配置済み
       needCells++;
     });
@@ -1368,7 +1384,8 @@ function runGenerate(){
   status.textContent='生成中…';
   setTimeout(()=>{ // UIを描画させる
     try{
-      const res=generate();
+      const causes=explainInfeasible();
+      const res=generate(causes.length>0);
       if(res.ok){
         remember('自動生成');
         applySolution(res.grid);
@@ -1379,7 +1396,7 @@ function runGenerate(){
         // 失敗しても今の時間割はそのまま。途中まで置けた案は、ボタンで入れられる
         lastPartial=res.best||null;
         status.textContent='組めませんでした（今の時間割はそのままです）';
-        showReasons(res.unfilled, explainInfeasible(), !!lastPartial);
+        showReasons(res.unfilled, causes, !!lastPartial);
       }
     } finally {
       generating=false;
@@ -1389,18 +1406,19 @@ function runGenerate(){
 }
 function applyPartial(){
   if(!lastPartial) return;
-  remember('自動生成（途中まで）'); applySolution(lastPartial.grid); lastPartial=null; didChange();
+  const part=lastPartial; lastPartial=null;
+  remember('自動生成（途中まで）'); applySolution(part.grid); didChange();
   renderTT(); updateRecon();
   const b=document.getElementById('partialBtn'); if(b) b.remove();
   toast('置けたところまで入れました（↶で元に戻せます）');
 }
 
-function generate(){
+function generate(skipSearch){
   // 固定枠・ロックを保持した作業グリッド
   const base={};
   M.grades.forEach(g=> base[g]=W.grid[g].map(c=>({sub:c.sub,locked:c.locked,goudou:c.goudou})) );
   // 自動で埋める対象セル（アクティブ・非固定・非ロック）→ クリア
-  M.grades.forEach(g=> base[g].forEach((cell,c)=>{ if(isActive(c)&&!FIXED_SUBJECTS.includes(cell.sub)&&!cell.locked) cell.sub=""; }) );
+  M.grades.forEach(g=> base[g].forEach((cell,c)=>{ if(isActive(c)&&AUTO_SUBJECTS.includes(cell.sub)&&!cell.locked) cell.sub=""; }) );
 
   // demand: 目標 − ロック済み自動教科
   function baseDemand(){
@@ -1429,7 +1447,7 @@ function generate(){
 
   let best=null, bestScore=Infinity, restarts=0;
   let partial=null, partialLeft=Infinity;   // 失敗したときに、いちばん多く置けた途中の案
-  const RESTARTS=700, NODE_BUDGET=9000;
+  const RESTARTS=skipSearch?0:700, NODE_BUDGET=9000;   // 組めないと分かっているときは探索しない
   const t0=performance.now();
 
   for(let r=0;r<RESTARTS;r++){
@@ -1598,12 +1616,12 @@ function analyzeUnfilled(grid){
    ------------------------------------------------------------ */
 function explainInfeasible(){
   const out=lockOverTargets(), G=M.grades;
-  const fixedAt=(g,c)=>{ const cell=W.grid[g][c]; return isActive(c) && (FIXED_SUBJECTS.includes(cell.sub)||cell.locked) ? cell : null; };
+  const fixedAt=(g,c)=>{ const cell=W.grid[g][c]; return isActive(c) && cell.sub && (!AUTO_SUBJECTS.includes(cell.sub)||cell.locked) ? cell : null; };
   const occ=(c)=>{ const set=new Set(); G.forEach(g=>{ const cell=fixedAt(g,c); if(cell&&cell.sub) hardOccupants(g,cell).forEach(t=>set.add(t)); }); return set; };
   const occAt=[]; for(let c=0;c<NCOL;c++) occAt.push(occ(c));
   const why=(t,c)=> W.absence[t+'|'+c]?'不在' : meetingBlocked(t,c)?'部会' : occAt[c].has(t)?'他学年' : '';
   const dayName=di=>DAYS[di]+'曜';
-  const free=(g,c)=> isActive(c) && !(W.grid[g][c].sub && (FIXED_SUBJECTS.includes(W.grid[g][c].sub)||W.grid[g][c].locked));
+  const free=(g,c)=> isActive(c) && !(W.grid[g][c].sub && (!AUTO_SUBJECTS.includes(W.grid[g][c].sub)||W.grid[g][c].locked));
   const teacherNeed={};
   const forced={}; G.forEach(g=>forced[g]=DAYS.map(()=>[]));
   G.forEach(g=>{
@@ -1666,7 +1684,7 @@ function applySolution(grid){
 }
 function clearAuto(){
   remember('教科だけクリア');
-  M.grades.forEach(g=> W.grid[g].forEach((cell,c)=>{ if(isActive(c)&&!FIXED_SUBJECTS.includes(cell.sub)&&!cell.locked) cell.sub=""; }));
+  M.grades.forEach(g=> W.grid[g].forEach((cell,c)=>{ if(isActive(c)&&AUTO_SUBJECTS.includes(cell.sub)&&!cell.locked) cell.sub=""; }));
   didChange();
   renderTT(); updateRecon();
 }
@@ -1740,18 +1758,32 @@ async function loadWeek(){
   inp.onchange=()=>{ const f=inp.files[0]; if(!f) return; const rd=new FileReader(); rd.onload=()=>readText(rd.result); rd.onerror=()=>alert('ファイルを読めませんでした'); rd.readAsText(f); };
   inp.click();
 }
+// 設定（マスタ）の形を確かめる（だめなら理由を返す）
+function mastersProblem(m){
+  const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+  const strArr=a=>Array.isArray(a)&&a.every(x=>typeof x==='string');
+  if(!isObj(m)) return '設定の形が違います';
+  if(!strArr(m.grades)||!m.grades.length) return '学年の一覧がありません';
+  if(!strArr(m.teachers)) return '教員一覧の形が違います';
+  for(const k of ['subjectTeacher','homeroom','sougou','standardHours']) if(!isObj(m[k])) return `設定（${k}）がありません`;
+  if(!Object.values(m.subjectTeacher).every(x=>typeof x==='string')) return '教科の担当の形が違います';
+  for(const k of ['homeroom','sougou']) if(!Object.values(m[k]).every(strArr)) return `${k==='homeroom'?'学活':'総合'}の担当の形が違います`;
+  if(!Object.values(m.standardHours).every(isObj)) return '標準時数の形が違います';
+  if(m.doutokuExtra!=null && !strArr(m.doutokuExtra)) return '道徳担当の追加の形が違います';
+  if(m.committees!=null && !(Array.isArray(m.committees)&&m.committees.every(cm=>isObj(cm)&&typeof cm.id==='string'&&typeof cm.name==='string'&&strArr(cm.members||[])))) return '部会の設定の形が違います';
+  return '';
+}
 // 読み込むデータの形を確かめる（だめなら理由を返す）
 function packProblem(p){
   const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
   if(!isObj(p)) return 'データの形が違います';
   if(!isObj(p.week)) return '週のデータ（week）がありません';
   const m=p.masters||M, w=p.week;
-  if(p.masters){
-    if(!Array.isArray(m.grades)||!m.grades.length) return '学年の一覧がありません';
-    if(!Array.isArray(m.teachers)) return '教員一覧がありません';
-    for(const k of ['subjectTeacher','homeroom','sougou','standardHours']) if(!isObj(m[k])) return `設定（${k}）がありません`;
-    if(m.committees!=null && !Array.isArray(m.committees)) return '部会の設定の形が違います';
-  }
+  if(p.masters){ const why=mastersProblem(p.masters); if(why) return why; }
+  if(w.meetings!=null && !isObj(w.meetings)) return '部会の開催コマの形が違います';
+  if(w.doutoku!=null && !isObj(w.doutoku)) return '道徳担当の形が違います';
+  if(w.mondayDate!=null && typeof w.mondayDate!=='string') return '週の月曜日の形が違います';
+  if(w.title!=null && typeof w.title!=='string') return '週のタイトルの形が違います';
   if(!Array.isArray(w.periodsPerDay)||w.periodsPerDay.length!==DAYS.length||!w.periodsPerDay.every(n=>Number.isInteger(n)&&n>=0&&n<=PERIODS)) return '曜日ごとのコマ数の形が違います';
   if(!isObj(w.grid)||!isObj(w.targets)) return '時間割かコマ数のデータがありません';
   for(const g of m.grades){
@@ -1766,8 +1798,14 @@ function applyPack(p, opt){
   opt=opt||{};
   const why=packProblem(p);
   if(why){ if(!opt.quiet) alert('読み込めませんでした：'+why+'。\nこのアプリで「保存」したファイルを選んでください。今の内容はそのままです。'); return false; }
+  // ファイルの設定（担当・部会など）が今と違うときは、使うかどうか聞く（昨年度のファイルで今の設定を失わないように）
+  let useMasters=!!p.masters;
+  if(p.masters && !opt.quiet && canonJ(p.masters)!==canonJ(M)){
+    useMasters=confirm('このファイルには、今と違う設定（教科の担当・部会のメンバー・標準時数など）が入っています。\n\nOK：ファイルの設定も使う（この端末の設定も置き換わります）\nキャンセル：週の時間割だけ読み、設定は今のまま');
+    if(!useMasters){ const w2=packProblem({week:p.week}); if(w2){ alert('週の時間割だけでは読み込めませんでした：'+w2+'。今の内容はそのままです。'); return false; } }
+  }
   if(!opt.noUndo) remember('読込');
-  if(p.masters) M=clone(p.masters);
+  if(useMasters) M=clone(p.masters);
   W=clone(p.week);
   // 後方互換・欠けた項目の補完
   if(!M.committees) M.committees=clone(DEFAULT_MASTERS.committees);
@@ -1778,8 +1816,9 @@ function applyPack(p, opt){
   M.grades.forEach(g=>{ W.grid[g]=W.grid[g].map(x=>({sub:String(x.sub||''),locked:!!x.locked,goudou:!!x.goudou})); AUTO_SUBJECTS.forEach(s=>{ const v=parseInt(W.targets[g][s]); W.targets[g][s]=v>=0?Math.min(30,v):0; }); });
   document.getElementById('weekTitle').value=W.title||'';
   updateUndoButton(); markDirty(false);
-  if(p.masters) saveMastersLocal();
-  render(); if(!opt.quiet) toast('読み込みました（↶で読み込む前に戻せます）');
+  render();
+  if(useMasters) saveMastersLocal();
+  if(!opt.quiet){ scheduleAutosave(); toast('読み込みました（↶で読み込む前に戻せます）'); }
   return true;
 }
 
@@ -1854,9 +1893,16 @@ function saveMasters(){
   }
   saveMastersLocal();
   didChange();
-  closeMasters(); renderAbsence(); renderMeetings(); renderTargets(); renderTT(); toast('マスタを保存しました');
+  closeMasters(); renderAbsence(); renderMeetings(); renderTargets(); renderTT(); toast('設定を保存しました');
 }
 function closeMasters(){ document.getElementById('mModal').style.display='none'; }
+function resetMasters(){
+  if(!confirm('設定（教科の担当・学活/総合の担当・部会のメンバー・標準時数・教員一覧）を、アプリの既定に戻しますか？\n（↶ 戻す で取り消せます）')) return;
+  remember('既定の設定に戻す');
+  M=clone(DEFAULT_MASTERS);
+  saveMastersLocal(); didChange();
+  closeMasters(); render(); toast('既定の設定に戻しました');
+}
 document.addEventListener('keydown',(e)=>{ if(e.key==='Escape' && document.getElementById('mModal').style.display==='flex') closeMasters(); });
 
 /* ============================================================
@@ -1871,16 +1917,15 @@ window.addEventListener('beforeunload',(e)=>{ if(isDirty){ clearTimeout(autosave
 // この端末に覚えた設定（マスタ）を使う
 try{
   const sm=JSON.parse(localStorage.getItem(MASTERS_KEY)||'null');
-  if(sm && Array.isArray(sm.grades) && Array.isArray(sm.teachers) && sm.subjectTeacher && sm.homeroom && sm.sougou && sm.standardHours) M=sm;
+  if(sm && !mastersProblem(sm)) M=sm;
   if(!M.committees) M.committees=clone(DEFAULT_MASTERS.committees);
 }catch(e){}
 W=blankWeek();
 render();
 markDirty(false);
 updateUndoButton();
-// 前回の続き（自動保存）。台帳のリンクから来たときは台帳を読むので聞かない
+// 前回の続き（自動保存）。台帳のリンクから来たときも先に聞く（そのあと台帳を読むかどうかは台帳の確認で選べる）
 (function(){
-  if(/(^|[#&])daicho=/.test(location.hash)) return;
   let p=null; try{ p=JSON.parse(localStorage.getItem(AUTOSAVE_KEY)||'null'); }catch(e){}
   if(!p || packProblem(p)) return;
   const when=p.savedAt?new Date(p.savedAt):null;
@@ -1895,11 +1940,12 @@ updateUndoButton();
   const h=new URLSearchParams(location.hash.slice(1)), u=(h.get('daicho')||'').trim();
   if(!u) return;
   history.replaceState(null,'',location.pathname+location.search);
-  if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u)) return;
+  if(!GAS_URL_RE.test(u) && !LOCAL_URL_RE.test(u)) return;
   const prev=getDaicho();
   if(prev.url!==u && !confirm('時間割台帳の接続先をこのURLにしますか？\n'+u+'\n\n時間割台帳の「自動で組むアプリで開く」から開いたときだけ「OK」を押してください。')) return;
   // 合言葉はリンクに付いてきたものだけを使う（別のURLへ前の合言葉を渡さない）
-  const key=h.get('k') || (prev.url===u ? (prev.key||'') : '');
+  let key=h.get('k') || (prev.url===u ? (prev.key||'') : '');
+  if(prev.url===u && prev.key && h.get('k') && h.get('k')!==prev.key && !confirm('時間割台帳の合言葉を、リンクに付いているものに変えますか？')) key=prev.key;
   try{ localStorage.setItem(DAICHO_KEY, JSON.stringify({url:u, key})); }catch(e){}
   const mon=h.get('mon');
   if(mon && /^\d{4}-\d{2}-\d{2}$/.test(mon)){ W.mondayDate=mon; renderFrame(); }
