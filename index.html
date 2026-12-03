@@ -1088,7 +1088,7 @@ async function daichoSend(){
   const batch={batch:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), type:'seisei', at:`${ymdOf(d)}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`, by:'自動で組むアプリ', reason, entries};
   let r;
   try{ r=await daichoCall({api:'push', epoch:dw.epoch, batch}); }catch(e){ alert('送れませんでした（つながりません）'); return; }
-  if(r.ok){ toast(`台帳へ送りました（${entries.length}件）`); await daichoRead({silent:true}); return; }
+  if(r.ok){ toast(`台帳へ送りました（${entries.length}件）。時間割台帳の画面に戻ると、10秒ほどで入ります`); await daichoRead({silent:true}); return; }
   if(r.conflict) alert('読んだあとに台帳が変わっていました（別の端末か、わかばの入力）。もう一度「台帳へ送る」を押してください。');
   else alert('送れませんでした：'+(r.error||''));
 }
@@ -1613,6 +1613,18 @@ W=blankWeek();
 render();
 markDirty(false);
 updateUndoButton();
+// 時間割台帳の「自動で組むアプリで開く」から来たとき（#daicho=URL&k=合言葉&mon=月曜日）：
+// 接続先をこの端末に覚え、URL から消してから、その週を台帳から読む
+(function(){
+  const h=new URLSearchParams(location.hash.slice(1)), u=(h.get('daicho')||'').trim();
+  if(!u) return;
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u)) return;
+  try{ localStorage.setItem(DAICHO_KEY, JSON.stringify({url:u, key:h.get('k')||getDaicho().key||''})); }catch(e){}
+  const mon=h.get('mon');
+  if(mon && /^\d{4}-\d{2}-\d{2}$/.test(mon)){ W.mondayDate=mon; renderFrame(); }
+  setTimeout(()=>daichoRead(), 300);
+})();
 </script>
 <img src="hm-works-logo.jpg" alt="H.M Works" style="position:fixed;right:8px;bottom:8px;height:22px;border-radius:4px;opacity:.85;z-index:9;pointer-events:none;" onerror="this.style.display='none'">
 </body>
