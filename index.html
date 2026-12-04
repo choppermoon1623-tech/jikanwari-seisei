@@ -245,6 +245,15 @@
 </header>
 
 <div class="wrap">
+  <details class="help howto" style="margin:0 0 12px;"><summary>毎週の使い方（5ステップ）</summary>
+    <ol style="margin:6px 0 0 18px;padding:0;font-size:12px;line-height:1.8;color:var(--ink2);">
+      <li>「読込」で先週の保存ファイルを開くか、「新規」で始めます（この端末で前回の続きがあれば、開いたときに聞かれます）。先週のファイルを使うときは、⑤の「教科だけクリア」で教科を消します。</li>
+      <li>①に週の月曜日と曜日ごとのコマ数を入れます。時間割台帳を使っているときは「📥 台帳読込」で①〜④がまとめて入ります。</li>
+      <li>②に出張・年休などの不在、③に部会・委員会の開催コマを入れます。</li>
+      <li>⑤で総合・学活・道徳・行事を置き（セルを選んで Q・W・E・R）、④の「⚖ コマ数を整える」で過不足を±0にします。</li>
+      <li>「⚙ 自動生成」→ 手直し → 「⧉ Excelへコピー」か「📤 台帳送信」。最後に「保存」でファイルに残します。</li>
+    </ol>
+  </details>
 
   <!-- 今週の器 -->
   <div class="panel" id="p-frame">
@@ -267,7 +276,7 @@
         <span class="mini" id="fuzaiInfo">不在コマ入力アプリのデータは変更しません。①と違う週を選ぶと、①の「週の月曜日」もその週に合わせます</span>
       </div>
       <div class="ttwrap"><div id="absGrid"></div></div>
-      <div class="hint" style="margin-top:6px;">セルをクリックで「不在」。不在の先生の授業はそのコマに自動配置されません。</div>
+      <div class="hint" style="margin-top:6px;">セルをクリック（またはキーボードで矢印→Space）で「不在」。不在の先生の授業はそのコマに自動配置されません。</div>
     </div>
   </div>
 
@@ -276,7 +285,7 @@
     <h2 onclick="togglePanel('p-mtg')" role="button" tabindex="0" aria-expanded="true" onkeydown="panelKey(event,'p-mtg')"><span class="chev">▾</span>③ 部会・委員会（メンバーを空きコマに）</h2>
     <div class="body">
       <div id="mtgArea"></div>
-      <div class="hint" style="margin-top:6px;">開催コマを選ぶと、そのコマにはメンバーの授業が入らなくなります（自動生成・手動チェックの両方に効きます）。メンバーの編集は「⚙ ⚙ 設定」から。</div>
+      <div class="hint" style="margin-top:6px;">開催コマを選ぶと、そのコマにはメンバーの授業が入らなくなります（自動生成・手動チェックの両方に効きます）。メンバーの編集は「⚙ 設定」から。</div>
     </div>
   </div>
 
@@ -462,7 +471,8 @@ function remember(label){
   if(undoStack.length>MAX_UNDO) undoStack.shift();
   updateUndoButton();
 }
-function markDirty(on=true){ isDirty=on; updateSaveState(); if(on) scheduleAutosave(); }
+let editSeq=0;   // 編集のたびに増える（生成中に入力が変わったかを見分ける）
+function markDirty(on=true){ isDirty=on; updateSaveState(); if(on){ editSeq++; scheduleAutosave(); } }
 function updateSaveState(){
   const el=document.getElementById('saveState'); if(!el) return;
   el.textContent=isDirty?'未保存':'変更なし';
@@ -472,6 +482,7 @@ function updateUndoButton(){
   const btn=document.getElementById('undoBtn'); if(btn) btn.disabled=undoStack.length===0;
 }
 function undoLast(){
+  closePicker();
   const prev=undoStack.pop();
   if(!prev){ toast('戻せる編集がありません'); return; }
   W=prev.week;
@@ -673,15 +684,26 @@ function renderAbsence(){
       const mtg = act && meetingBlocked(t,c);
       const tip = mtg ? ` title="${esc(meetingNamesFor(t,c).join('・'))}のため授業不可"` : '';
       const sep = colPeriod(c)===1 && c>0 ? ' daysep':'';
-      h += `<td class="x${on?' on':''}${act?'':' dis'}${mtg?' mtg':''}${sep}" data-t="${esc(t)}" data-c="${c}"${tip}${act?` tabindex="0" role="checkbox" aria-checked="${on?'true':'false'}" aria-label="${esc(t)} ${DAYS[colDay(c)]}${colPeriod(c)}限 不在"`:''}></td>`;
+      h += `<td class="x${on?' on':''}${act?'':' dis'}${mtg?' mtg':''}${sep}" data-t="${esc(t)}" data-c="${c}"${tip}${act?` tabindex="-1" role="checkbox" aria-checked="${on?'true':'false'}" aria-label="${esc(t)} ${DAYS[colDay(c)]}${colPeriod(c)}限 不在"`:''}></td>`;
     }
     h += '</tr>';
   });
   h += '</table>';
   host.innerHTML = h;
+  const firstAbs=host.querySelector('td.x:not(.dis)'); if(firstAbs) firstAbs.tabIndex=0;   // Tab で止まるのは1か所、あとは矢印キー
   host.querySelectorAll('td.x:not(.dis)').forEach(td=>{
     td.onclick=()=>{ const k=td.dataset.t+'|'+td.dataset.c; remember('不在コマ'); if(W.absence[k])delete W.absence[k]; else W.absence[k]=true; didChange(); td.classList.toggle('on'); td.setAttribute('aria-checked', String(!!W.absence[k])); renderTT(); };
-    td.onkeydown=(e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); td.onclick(); } };
+    td.onkeydown=(e)=>{
+      if(e.key==='Enter'||e.key===' '){ e.preventDefault(); td.onclick(); return; }
+      const ti=M.teachers.indexOf(td.dataset.t), c=+td.dataset.c;
+      let nt=ti, nc=c;
+      if(e.key==='ArrowRight') nc=stepCol(c,1); else if(e.key==='ArrowLeft') nc=stepCol(c,-1);
+      else if(e.key==='ArrowDown') nt=Math.min(M.teachers.length-1,ti+1); else if(e.key==='ArrowUp') nt=Math.max(0,ti-1);
+      else return;
+      e.preventDefault(); if(nc==null) return;
+      const next=[...host.querySelectorAll('td.x:not(.dis)')].find(x=>x.dataset.t===M.teachers[nt] && +x.dataset.c===nc);
+      if(next){ td.tabIndex=-1; next.tabIndex=0; next.focus(); }
+    };
   });
 }
 
@@ -1382,11 +1404,14 @@ function runGenerate(){
   if(over.length){ status.textContent='生成できません（ロックが多すぎます）'; showReasons([], over); return; }
   generating=true; updateRecon();
   status.textContent='生成中…';
-  setTimeout(()=>{ // UIを描画させる
+  const seq0=editSeq;
+  setTimeout(async ()=>{ // UIを描画させる
     try{
       const causes=explainInfeasible();
-      const res=generate(causes.length>0);
-      if(res.ok){
+      const res=await generate(causes.length>0, n=>{ status.textContent=`生成中…（${n}通り目）`; });
+      if(editSeq!==seq0){
+        status.textContent='生成中に入力が変わったので、結果は入れませんでした。もう一度「⚙ 自動生成」を押してください';
+      } else if(res.ok){
         remember('自動生成');
         applySolution(res.grid);
         didChange();
@@ -1395,7 +1420,8 @@ function runGenerate(){
       } else {
         // 失敗しても今の時間割はそのまま。途中まで置けた案は、ボタンで入れられる
         lastPartial=res.best||null;
-        status.textContent='組めませんでした（今の時間割はそのままです）';
+        status.textContent = causes.length ? '組めません。原因は下の赤い枠を見てください（今の時間割はそのままです）'
+                                           : `${res.restarts}通り試しましたが、組み方が見つかりませんでした（今の時間割はそのままです）`;
         showReasons(res.unfilled, causes, !!lastPartial);
       }
     } finally {
@@ -1413,7 +1439,7 @@ function applyPartial(){
   toast('置けたところまで入れました（↶で元に戻せます）');
 }
 
-function generate(skipSearch){
+async function generate(skipSearch, onProgress){
   // 固定枠・ロックを保持した作業グリッド
   const base={};
   M.grades.forEach(g=> base[g]=W.grid[g].map(c=>({sub:c.sub,locked:c.locked,goudou:c.goudou})) );
@@ -1447,8 +1473,9 @@ function generate(skipSearch){
 
   let best=null, bestScore=Infinity, restarts=0;
   let partial=null, partialLeft=Infinity;   // 失敗したときに、いちばん多く置けた途中の案
-  const RESTARTS=skipSearch?0:700, NODE_BUDGET=9000;   // 組めないと分かっているときは探索しない
-  const t0=performance.now();
+  // 組めないと分かっているときは探索しない。解が見つからないうちは長めに探し、後半は1回の探索を深くする
+  const RESTARTS=skipSearch?0:4000, NODE_BUDGET=9000;
+  const t0=performance.now(); let lastYield=t0;
 
   for(let r=0;r<RESTARTS;r++){
     restarts++;
@@ -1457,6 +1484,7 @@ function generate(skipSearch){
     const colT=baseColTeachers();
     const work={}; M.grades.forEach(g=> work[g]=base[g].map(c=>({...c})) );
     let nodes=0;
+    const NB = r<150 ? NODE_BUDGET : NODE_BUDGET*3;
     const order=cells.slice();
 
     function canPlaceSubject(g,c,s){
@@ -1495,7 +1523,7 @@ function generate(skipSearch){
     // MRV順に解く
     function solve(remaining){
       if(remaining.length===0) return true;
-      if(++nodes>NODE_BUDGET) return false;
+      if(++nodes>NB) return false;
       if(!feasibleDemand()) return false;
       // 最も候補の少ないセルを選ぶ
       let bi=0,bc=null,bn=1e9;
@@ -1513,7 +1541,7 @@ function generate(skipSearch){
         work[cell.g][cell.c].sub=s; demand[cell.g][s]--; if(t)colT[cell.c].add(t);
         if(solve(rest)) return true;
         work[cell.g][cell.c].sub=""; demand[cell.g][s]++; if(t)colT[cell.c].delete(t);
-        if(nodes>NODE_BUDGET) return false;
+        if(nodes>NB) return false;
       }
       return false;
     }
@@ -1537,7 +1565,9 @@ function generate(skipSearch){
       if(sc<bestScore){ bestScore=sc; best={grid:clone(work)}; }
       if(performance.now()-t0>500 && best) break; // 十分良い解が出たら打ち切り
     }
-    if(performance.now()-t0>3500) break;
+    if(performance.now()-t0>(best?3500:7000)) break;
+    // 画面を止めないよう、ときどき描画に譲る
+    if(performance.now()-lastYield>40){ if(onProgress) onProgress(restarts); await new Promise(res=>setTimeout(res,0)); lastYield=performance.now(); }
   }
 
   if(best && bestScore<Infinity){
@@ -1670,7 +1700,7 @@ function showReasons(list, causes, hasPartial){
   let h='<div class="reasons">';
   if(hasPartial) h+='<div style="margin-bottom:6px"><button id="partialBtn" onclick="applyPartial()">置けたところまで時間割に入れる</button> <span class="mini">残りは手で入れます</span></div>';
   if(causes&&causes.length) h+='<b>組めない原因（見つかったもの）：</b><ul>'+causes.map(x=>`<li><b>${esc(x)}</b></li>`).join('')+'</ul><span class="mini">ここを直すと組めるようになります（④のコマ数を減らす・ロックを動かす・不在を見直す など）。</span><hr style="border:none;border-top:1px dashed #e5a0a0;margin:8px 0">';
-  else h+='<span class="mini">数え上げでは決定的な原因は見つかりませんでした（組み合わせの問題）。下の一覧と、ロックしたコマの位置を見直してください。</span>';
+  else h+='<span class="mini">数え上げでは決定的な原因は見つかりませんでした（組み合わせの問題）。もう一度「⚙ 自動生成」を押すと見つかることがあります。見つからないときは、下の一覧とロックしたコマの位置を見直してください。</span>';
   if(!list||!list.length){ document.getElementById('reasons').innerHTML=h+'</div>'; return; }
   const many=causes&&causes.length;
   h+=(many?'<details style="margin-top:6px"><summary>置けなかったコマの一覧（参考）</summary>':'<b>配置しきれなかったコマ（参考）：</b>')+'<ul>';
