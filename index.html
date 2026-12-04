@@ -1075,6 +1075,8 @@ function mondayOf(ymd){
 async function importFuzai(){
   if(!getFuzaiUrl() && !setFuzaiUrl()) return;
   const mon=document.getElementById('fuzaiWeek').value;
+  // 時間割台帳につないでいるときは、台帳から読むほうが正しい（台帳で外した不在・台帳で入れた不在・希望も入る）
+  if(getDaicho().url && !confirm('時間割台帳につないでいます。不在は「台帳から読む」で読むほうが確かです（台帳で外した不在・台帳で入れた不在も入ります）。\nそれでも不在アプリから直接読みますか？')) return;
   const weekChange=!W.mondayDate || mondayOf(W.mondayDate)!==mon;
   const md=(m)=>{ const a=new Date(m+'T00:00:00'); return (a.getMonth()+1)+'/'+a.getDate(); };
   const info=document.getElementById('fuzaiInfo');
