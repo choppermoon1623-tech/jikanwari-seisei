@@ -1185,6 +1185,11 @@ async function daichoReadInner(opt){
   });
   // 時間割（希望で固定したコマは固定）
   if(nSlots) M.grades.forEach(g=>{ for(let c=0;c<NCOL;c++){ const s=d.slots[days[colDay(c)]+'|'+clsOf(g)+'|'+colPeriod(c)]; const sub=String((s&&s.sub)||''); W.grid[g][c]={sub, locked:!!(s&&s.lock)||(!!sub&&!AUTO_SUBJECTS.includes(sub)&&!FIXED_SUBJECTS.includes(sub)), goudou:false}; } });
+  // 台帳で「授業なし」の時限（1・2限なし3〜6限ありの日の1・2限など）は「行事」で固定し、授業を置かない。
+  // このアプリは1日のコマ数しか持たないので、穴の時限はこうして埋める（台帳へ送るときも、ここは送らない）
+  // 前に読んだ週の穴の印（hole）は消してから付け直す（台帳にまだコマの無い週を読んで、いまの時間割を残すとき用）
+  M.grades.forEach(g=>{ for(let c=0;c<NCOL;c++){ if(W.grid[g][c]&&W.grid[g][c].hole) W.grid[g][c]={sub:'',locked:false,goudou:false}; } });
+  days.forEach((date,di)=>{ const dd=d.days[date]; if(!dd||dd.holiday) return; (dd.periods||[]).forEach((v,k)=>{ if(v||k+1>W.periodsPerDay[di]) return; M.grades.forEach(g=>{ W.grid[g][di*PERIODS+k]={sub:'行事', locked:true, goudou:false, hole:true}; }); }); });
   // その週の調整（「3学年道徳、この週はなし」など）と道徳の担当
   const adj=(d.week&&d.week.adjust)||{}, tf=(d.week&&d.week.tchFor)||{};
   M.grades.forEach(g=>{
@@ -1218,13 +1223,27 @@ async function daichoSend(){
     const no=Object.keys(wl).find(n=>nkc(wl[n]).includes(`(${a.getMonth()+1}月${a.getDate()}日`));
     put('week',mon,null,{no:no?+no:null, label:document.getElementById('weekTitle').value||'', status:'draft', pubRev:0, wakaba:'none'});
   }
+  // コマ数：台帳は時限ごとの「あり・なし」、このアプリは「1日何コマ」。読んだときと同じ数なら台帳の形のまま送らない
+  // （1・2限なし3〜6限ありの日を「6コマ全部あり」に変えないため）。数を変えたときだけ、穴はそのままで後ろを足す／削る
+  const nPer=a=>{ let n=0; (a||[]).forEach((v,k)=>{ if(v) n=k+1; }); return n; };
+  let nDay=0;
   days.forEach((date,i)=>{
-    const cur=dw.days[date]||null, per=[1,2,3,4,5,6].map(p=>p<=W.periodsPerDay[i]?1:0);
-    if(!cur) put('day',date,null,{wk:mon, periods:per, events:'', holiday:''});
-    else if(!cur.holiday && (cur.periods||[]).join('')!==per.join('')) put('day',date,cur,Object.assign({},cur,{periods:per}));
+    const cur=dw.days[date]||null, want=W.periodsPerDay[i];
+    if(!cur){ put('day',date,null,{wk:mon, periods:[1,2,3,4,5,6].map(p=>p<=want?1:0), events:'', holiday:''}); return; }
+    if(cur.holiday) return;
+    const old=nPer(cur.periods);
+    if(old===want) return;
+    const per=[1,2,3,4,5,6].map(p=>p>want?0:(p<=old?((cur.periods||[])[p-1]?1:0):1));
+    const n0=entries.length; put('day',date,cur,Object.assign({},cur,{periods:per})); if(entries.length>n0) nDay++;
   });
   let nBase=0;
+  // 台帳で「授業なし」の時限（穴）。ここは送らない（台帳のコマはそのまま）。授業が置いてあれば知らせる
+  const holeAt=(c)=>{ const dd=dw.days[days[colDay(c)]]; const p=colPeriod(c); return !!(dd&&!dd.holiday&&Array.isArray(dd.periods)&&!dd.periods[p-1]&&p<=nPer(dd.periods)); };
+  const onHole=[];
+  M.grades.forEach(g=>{ for(let c=0;c<NCOL;c++){ const s=W.grid[g][c].sub; if(holeAt(c)&&isActive(c)&&s&&s!=='行事') onHole.push(`${g} ${DAYS[colDay(c)]}${colPeriod(c)}限 ${s}`); } });
+  if(onHole.length && !confirm(`台帳で「授業なし」の時限に授業が置いてあります（台帳では数えません）：\n${onHole.join('\n')}\n\nこの時限は送らずに、ほかを送りますか？（キャンセル＝送らない）`)) return;
   M.grades.forEach(g=>{ const cls=nkc(g); for(let c=0;c<NCOL;c++){
+    if(holeAt(c)) continue;
     const date=days[colDay(c)], p=colPeriod(c), key=date+'|'+cls+'|'+p, cur=dw.slots[key]||null;
     const sub=isActive(c)?(W.grid[g][c].sub||''):'';
     let after=null;
@@ -1236,10 +1255,11 @@ async function daichoSend(){
   if(!entries.length){ toast('台帳と同じです'); return; }
   const st=dw.week&&dw.week.status;
   let reason='自動で組むアプリから';
-  if(st==='final'||st==='shared'){
-    const r=prompt(`台帳のこの週は配布済みです。変える理由を書いてください（1A〜3A ${nBase}コマが変わります。わかばは送りません）`,'');
+  const dayMsg=nDay?`・コマ数 ${nDay}日`:'';
+  if(st==='final'||st==='shared'||((dw.week&&dw.week.pubRev)||0)>0){   // 台帳で完成版を見せた週は status が draft のまま pubRev が上がる
+    const r=prompt(`台帳のこの週は配布済みです。変える理由を書いてください（1A〜3A ${nBase}コマ${dayMsg}が変わります。わかばは送りません）\n送ったあと、台帳で「改訂版として見せる」を押すと先生方のページに出ます。`,'');
     if(r===null||!r.trim()) return; reason=r.trim()+'（自動で組むアプリから）';
-  } else if(!confirm(`台帳の ${dw.week?dw.week.label:mon+'の週（新しく作る）'} へ送ります。\n1A〜3A ${nBase}コマ（わかばは送りません。台帳の側で入れてください）`)) return;
+  } else if(!confirm(`台帳の ${dw.week?dw.week.label:mon+'の週（新しく作る）'} へ送ります。\n1A〜3A ${nBase}コマ${dayMsg}（わかばは送りません。台帳の側で入れてください）`)) return;
   const d=new Date(), z=x=>String(x).padStart(2,'0');
   const batch={batch:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), type:'seisei', at:`${ymdOf(d)}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`, by:'自動で組むアプリ', reason, entries};
   let r;
