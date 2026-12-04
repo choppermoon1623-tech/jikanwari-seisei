@@ -202,7 +202,7 @@
   @media print{
     @page{size:A4 landscape;margin:10mm;}
     body{background:#fff;font-size:11px;}
-    header,#picker,.toast,.modal-bg,#p-frame,#p-abs,#p-mtg,#p-target,#p-tt>h2,#p-tt .row,.kbd-cheat,.status-strip,#issueSummary,#reasons,.legend,#teacherLoad,body>img{display:none!important;}
+    header,#picker,.toast,.modal-bg,details.howto,#p-frame,#p-abs,#p-mtg,#p-target,#p-tt>h2,#p-tt .row,.kbd-cheat,.status-strip,#issueSummary,#reasons,.legend,#teacherLoad,body>img{display:none!important;}
     .wrap{padding:0;max-width:none;}
     .panel{border:none;box-shadow:none;margin:0;}
     .panel>.body{padding:0;}
@@ -472,7 +472,7 @@ function remember(label){
   updateUndoButton();
 }
 let editSeq=0;   // 編集のたびに増える（生成中に入力が変わったかを見分ける）
-function markDirty(on=true){ isDirty=on; updateSaveState(); if(on){ editSeq++; scheduleAutosave(); } }
+function markDirty(on=true){ isDirty=on; updateSaveState(); editSeq++; if(on) scheduleAutosave(); }   // 新規・読込（markDirty(false)）でも増やす
 function updateSaveState(){
   const el=document.getElementById('saveState'); if(!el) return;
   el.textContent=isDirty?'未保存':'変更なし';
@@ -1404,13 +1404,13 @@ function runGenerate(){
   if(over.length){ status.textContent='生成できません（ロックが多すぎます）'; showReasons([], over); return; }
   generating=true; updateRecon();
   status.textContent='生成中…';
-  const seq0=editSeq;
+  const seq0=editSeq, W0=W;
   setTimeout(async ()=>{ // UIを描画させる
     try{
       const causes=explainInfeasible();
       const res=await generate(causes.length>0, n=>{ status.textContent=`生成中…（${n}通り目）`; });
-      if(editSeq!==seq0){
-        status.textContent='生成中に入力が変わったので、結果は入れませんでした。もう一度「⚙ 自動生成」を押してください';
+      if(editSeq!==seq0 || W!==W0){
+        status.textContent='自動生成の途中で入力が変わったので、結果は入れませんでした。もう一度「⚙ 自動生成」を押してください';
       } else if(res.ok){
         remember('自動生成');
         applySolution(res.grid);
@@ -1483,7 +1483,7 @@ async function generate(skipSearch, onProgress){
     const demand=clone(baseDemand());
     const colT=baseColTeachers();
     const work={}; M.grades.forEach(g=> work[g]=base[g].map(c=>({...c})) );
-    let nodes=0;
+    let nodes=0; const tr=performance.now();   // 1回の探索は0.12秒まで（画面を止めない）
     const NB = r<150 ? NODE_BUDGET : NODE_BUDGET*3;
     const order=cells.slice();
 
@@ -1524,6 +1524,7 @@ async function generate(skipSearch, onProgress){
     function solve(remaining){
       if(remaining.length===0) return true;
       if(++nodes>NB) return false;
+      if((nodes&63)===0 && performance.now()-tr>120){ nodes=NB+1; return false; }
       if(!feasibleDemand()) return false;
       // 最も候補の少ないセルを選ぶ
       let bi=0,bc=null,bn=1e9;
@@ -1940,7 +1941,7 @@ document.addEventListener('keydown',(e)=>{ if(e.key==='Escape' && document.getEl
    ============================================================ */
 function togglePanel(id){ const p=document.getElementById(id); p.classList.toggle('collapsed'); const h=p.querySelector('h2'); if(h) h.setAttribute('aria-expanded', String(!p.classList.contains('collapsed'))); }
 document.querySelectorAll('.panel').forEach(p=>{ const h=p.querySelector(':scope>h2'); if(h) h.setAttribute('aria-expanded', String(!p.classList.contains('collapsed'))); });
-document.getElementById('weekTitle').oninput=()=>{ W.title=document.getElementById('weekTitle').value; markDirty(true); };
+document.getElementById('weekTitle').oninput=()=>{ W.title=document.getElementById('weekTitle').value; const pt=document.getElementById('printTitle'); if(pt) pt.textContent=W.title||'週時間割'; markDirty(true); };
 // 未保存のまま閉じようとしたら確認
 window.addEventListener('beforeunload',(e)=>{ if(isDirty){ clearTimeout(autosaveTimer); try{ localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(Object.assign(packWeek(),{savedAt:Date.now()}))); }catch(_){} e.preventDefault(); e.returnValue=''; } });
 
