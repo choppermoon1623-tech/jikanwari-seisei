@@ -254,6 +254,57 @@
     .hsep{display:none;}
     table.tg td.sub,table.tg th{white-space:nowrap;padding:5px 6px;}
   }
+  .work-nav{display:none;}
+  @media screen{
+    .work-nav{display:flex;justify-content:center;position:sticky;top:var(--nav-top,0);z-index:45;background:#fff;border-bottom:1px solid var(--bd);padding:5px 10px;gap:6px;}
+    .work-nav button{flex:1;max-width:190px;color:var(--chalk);font-size:13px;border-color:transparent;box-shadow:none;}
+    .work-nav button:hover,.work-nav button:focus-visible{background:#e0eee7;border-color:#a1bbaf;}
+    .work-nav button:last-child{background:var(--chalk);color:#fff;}
+    .panel,.wrap :is(h2,button,select,input,td,#ttGrid){scroll-margin-top:var(--nav-bottom,120px);}
+    .panel>h2:focus-visible{outline:2px solid var(--chalk);outline-offset:-3px;}
+    .panel>h2:focus{background:#e7f1ec;}
+    .ttwrap{scroll-padding-left:65px;}
+    #targetArea,#mtgArea{overflow-x:auto;}
+    #targetArea table,#mtgArea table{width:100%;}
+    #targetArea input{width:100%;max-width:76px;text-align:center;}
+    #targetArea table.tg :is(th,td),#mtgArea table.mtgtb :is(th,td){padding:4px 6px;font-size:13px;}
+    #mtgArea table.mtgtb td.members{line-height:1.6;font-size:12px;overflow-wrap:anywhere;}
+    #mtgArea select{width:100%;}
+    #reconNote{margin:8px 0;padding:8px 10px;border-radius:5px;background:#fff3de;color:#804300;font-size:13px;font-weight:700;}
+    #reconNote.ready{background:#e1f4e9;color:#155635;}
+    .panel .hint,.panel .mini{font-size:12px;line-height:1.6;}
+    #p-frame .body,#p-abs .body{padding-block:12px;}
+    #p-frame .row{gap:10px;}
+    .panel .row{row-gap:7px;}
+    #p-tt .row button[onclick="clearAuto()"]{color:#983928;}
+  }
+  @media screen and (min-width:1050px){
+    .planning{display:grid;grid-template-columns:minmax(0, .95fr) minmax(0, 1.05fr);gap:14px;align-items:start;}
+    .planning .panel{min-width:0;}
+    #mtgArea table.mtgtb :is(th,td){padding-block:10px;}
+    #mtgArea table.mtgtb td:first-child{white-space:nowrap;}
+    #p-target .row .mini{flex:1;}
+    #p-frame .body{display:flex;align-items:center;gap:22px;}
+    #frameRow{flex:none;}
+  }
+  @media screen and (max-width:760px){
+    .work-nav{gap:2px;padding:4px;}
+    .work-nav button{padding:9px 1px;font-size:12px;line-height:1.3;}
+    header{padding:9px;gap:6px;}
+    header .app-name{display:inline;font-size:14px;}
+    header button{padding:8px;}
+    .panel>.body{padding:10px;}
+    .panel>h2{gap:6px;padding:10px;font-size:14px;}
+    .panel .row{gap:6px;}
+    .panel .row>*{max-width:100%;}
+    .panel .row select{min-width:0;}
+    #mtgArea table.mtgtb :is(td,th),#targetArea table.tg :is(td,th){padding:5px 3px;font-size:12px;}
+    #targetArea table.tg td.sub{padding-left:7px;}
+    #targetArea select{width:100%;min-width:60px;max-width:82px;padding-inline:1px;}
+    #targetArea input{min-width:42px;padding-inline:2px;}
+    #mtgArea table.mtgtb td:first-child{min-width:5em;}
+    .ttwrap table.tt td.cell{min-width:41px;}
+  }
 </style>
 </head>
 <body>
@@ -274,6 +325,13 @@
   <button class="ghost" onclick="loadWeek()">読込</button>
   <button class="primary" onclick="copyToClipboard()">⧉ Excelへコピー</button>
 </header>
+<nav class="work-nav" aria-label="作業場所へ移動">
+  <button data-go="p-frame">① 週の設定</button>
+  <button data-go="p-abs">② 不在</button>
+  <button data-go="p-mtg">③ 部会</button>
+  <button data-go="p-target">④ コマ数</button>
+  <button data-go="p-tt">⑤ 時間割</button>
+</nav>
 
 <div class="wrap">
   <details class="help howto" style="margin:0 0 12px;"><summary>毎週の使い方（5ステップ）</summary>
@@ -288,7 +346,7 @@
 
   <!-- 今週の器 -->
   <div class="panel" id="p-frame">
-    <h2 onclick="togglePanel('p-frame')" role="button" tabindex="0" aria-expanded="true" onkeydown="panelKey(event,'p-frame')"><span class="step" aria-hidden="true">1</span><span class="sr">①</span>今週の器<span class="sub">（曜日ごとのコマ数）</span><span class="chev">▾</span></h2>
+    <h2 onclick="togglePanel('p-frame')" role="button" tabindex="0" aria-expanded="true" onkeydown="panelKey(event,'p-frame')"><span class="step" aria-hidden="true">1</span><span class="sr">①</span>週の設定<span class="sub">（曜日ごとのコマ数）</span><span class="chev">▾</span></h2>
     <div class="body">
       <div class="row" id="frameRow"></div>
       <div class="hint" style="margin-top:8px;">使わない末尾コマはグレーアウトされ、配置対象外になります（午前授業＝4 など）。</div>
@@ -311,6 +369,7 @@
     </div>
   </div>
 
+  <div class="planning">
   <!-- 部会・委員会 -->
   <div class="panel" id="p-mtg">
     <h2 onclick="togglePanel('p-mtg')" role="button" tabindex="0" aria-expanded="true" onkeydown="panelKey(event,'p-mtg')"><span class="step" aria-hidden="true">3</span><span class="sr">③</span>部会・委員会<span class="sub">（メンバーを空きコマに）</span><span class="chev">▾</span></h2>
@@ -328,9 +387,12 @@
         <button onclick="balanceTargets()">⚖ コマ数を整える</button>
         <span class="mini">過不足が0になるよう上限内で自動調整（5教科5・保体4・音美2・技家は1〜2年2／3年1）</span>
       </div>
+      <div id="reconNote" role="status"></div>
       <div id="targetArea"></div>
       <div class="hint" style="margin-top:6px;">標準時数をプリセット済み。固定枠（総合・学活・道徳・行事）は時間割上で直接配置します。過不足が0になると生成できます。</div>
     </div>
+  </div>
+
   </div>
 
   <!-- 時間割 -->
@@ -792,7 +854,7 @@ function renderTargets(){
   h += `<tr><td class="sub">自動教科 合計</td>`;
   M.grades.forEach((g,i)=> h+=`<td id="sum-${i}"></td>`);
   h += '</tr>';
-  h += `<tr><td class="sub">空き枠（器−固定）</td>`;
+  h += `<tr><td class="sub">空き枠（総数−固定）</td>`;
   M.grades.forEach((g,i)=> h+=`<td id="slot-${i}"></td>`);
   h += '</tr>';
   h += `<tr><td class="sub">過不足</td>`;
@@ -830,6 +892,14 @@ function updateRecon(){
     if(de){ de.innerHTML = r.diff===0 ? '<span class="pill ok">±0</span>' : `<span class="pill bad">${r.diff>0?'+':''}${r.diff}</span>`; }
     if(r.diff!==0) allOk=false;
   });
+  const note=document.getElementById('reconNote');
+  if(note){
+    note.classList.toggle('ready',allOk);
+    note.textContent=allOk ? '全学年の過不足は ±0 です' : '空き枠との差　'+M.grades.map(g=>{
+      const d=reconFor(g).diff;
+      return g+' '+(d>0?d+'多い':d<0?(-d)+'不足':'±0');
+    }).join('　');
+  }
   ['genBtn','regenBtn'].forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=!allOk||generating; });
   const gh=document.getElementById('genHint');
   if(gh){
@@ -1995,6 +2065,23 @@ document.addEventListener('keydown',(e)=>{ if(e.key==='Escape' && document.getEl
 function togglePanel(id){ const p=document.getElementById(id); p.classList.toggle('collapsed'); const h=p.querySelector('h2'); if(h) h.setAttribute('aria-expanded', String(!p.classList.contains('collapsed'))); }
 document.querySelectorAll('.panel').forEach(p=>{ const h=p.querySelector(':scope>h2'); if(h) h.setAttribute('aria-expanded', String(!p.classList.contains('collapsed'))); });
 document.getElementById('weekTitle').oninput=()=>{ W.title=document.getElementById('weekTitle').value; const pt=document.getElementById('printTitle'); if(pt) pt.textContent=W.title||'週時間割'; markDirty(true); };
+// 移動時だけ折りたたみを開く。手入力・生成・保存は呼ばない。
+const workNav = document.querySelector('.work-nav');
+const topBar = document.querySelector('header');
+function navOffset(){
+  const top = getComputedStyle(topBar).position === 'sticky' ? topBar.offsetHeight : 0;
+  document.documentElement.style.setProperty('--nav-top', top+'px');
+  document.documentElement.style.setProperty('--nav-bottom', (top+workNav.offsetHeight+10)+'px');
+}
+const navSize = new ResizeObserver(navOffset);
+navSize.observe(topBar); navSize.observe(workNav);
+window.addEventListener('resize',navOffset);
+workNav.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  const panel=document.getElementById(b.dataset.go);
+  if(panel.classList.contains('collapsed')) togglePanel(panel.id);
+  panel.querySelector('h2').focus({preventScroll:true});
+  panel.scrollIntoView({block:'start'});
+});
 // 未保存のまま閉じようとしたら確認
 window.addEventListener('beforeunload',(e)=>{ if(isDirty){ clearTimeout(autosaveTimer); try{ localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(Object.assign(packWeek(),{savedAt:Date.now()}))); }catch(_){} e.preventDefault(); e.returnValue=''; } });
 
